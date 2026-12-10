@@ -1,65 +1,79 @@
 {
-  "version": 1,
   "skills": {
     "code-polish": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "7d9d80e1b37566dab22715c759819e4a58c9b1f2525459ccc33395076e6622ba",
       "skillPath": "skills/code-polish/SKILL.md",
-      "computedHash": "adfdd0b1cfeb748e6e84c386268d213c4ba2faef9451e20eec2827209377e3df"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
+    },
+    "design-interface-polish": {
+      "commit": "94bbf9d970be248d07d983622ac829c5ec5e0f90",
+      "computedHash": "c5bf3be8fe3eb21b14053519a20647fea280242b78be93f431fb560beece9403",
+      "skillPath": "skills/design/design-interface-polish/SKILL.md",
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "docs-agent-handoff-spec": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "fd3dab6d05562dc5411255b9618a0e754d7444e61bd380d7da43718cb28107d7",
       "skillPath": "skills/docs/docs-agent-handoff-spec/SKILL.md",
-      "computedHash": "7f37f04d92a8054c8f344c78d9ad97604e89706704fd6caf78be9570737e6d04"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "docs-feature-planning-spec": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "4bb5abe2897761016063290abbd4254ae57941990d6e24d77dced198d6f483d9",
       "skillPath": "skills/docs/docs-feature-planning-spec/SKILL.md",
-      "computedHash": "7eaeecf5e36ba3f9571b6622ea036e411c85967c2e1a7e65ab98f114d15d39d4"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "docs-informal-to-formal-guidelines": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "a7ded257e97aeb19e20ffecc6915ecb23d183faa861058f4113749f38ef11064",
       "skillPath": "skills/docs/docs-informal-to-formal-guidelines/SKILL.md",
-      "computedHash": "b432478b81f36a59aaafbb3e629bad4b136bfe92f8963f440cba4d2bb7241707"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "docs-migration-status-tracking": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "2a5331fc32a7203fd763c11ae3a782f2adbabb14e839f5ca066723635074e67b",
       "skillPath": "skills/docs/docs-migration-status-tracking/SKILL.md",
-      "computedHash": "ead5519ca269ff4199a9c983631878e7db37c87585aa59e6ff37f9f2981439db"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "docs-roadmap-notes": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "89c842417734883ef4bc1ca9e4b574d8f35e591b37d851c6e5d74d9a4e2d60b4",
       "skillPath": "skills/docs/docs-roadmap-notes/SKILL.md",
-      "computedHash": "c2740f1f8f2764dc43d225b4587d87072b41d3c1e3a643ddc6829812b62cb983"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "extract-reusable-primitives": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "5e345b881a3329f804c3fc37c399648a29eb7ad9a50244fe99df344ff0c1ff11",
       "skillPath": "skills/extract-reusable-primitives/SKILL.md",
-      "computedHash": "1961f8aa0d5b430a2ad324ad34ab9b3b59df7bd1246478e313aff358a9bf651c"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "git-commit-messages": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "34763595b892199cbea8c2853375a75d0dc143850e20b397e2dccb2e570dfe54",
       "skillPath": "skills/git/git-commit-messages/SKILL.md",
-      "computedHash": "b50f14dc281d2745f4d4baef4b88d7422a9bd3a7210aa48728813afaddae7e52"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "git-commit-requires-approval": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "1980a5ca13eff44facdb2ed0fab254bd782e1b809ed79d8cabc56e0724f3d47c",
       "skillPath": "skills/git/git-commit-requires-approval/SKILL.md",
-      "computedHash": "a6279a61e459a8e0a3dab37ff16c7f20c59f8dfe7f5915f8dccb282b2aa3f7e3"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     },
     "same-import-upgrade-path": {
-      "source": "filstawski/playbook",
-      "sourceType": "github",
+      "computedHash": "5bacaf55a0eb8356f8193c2de145786bc66f643bdfb3efbf3cff508997b52f45",
       "skillPath": "skills/same-import-upgrade-path/SKILL.md",
-      "computedHash": "7e1b4666b6c8c98d3c86d23ab10fa95f94842fd2ffb50ec8f1c7a80ca677421c"
+      "source": "filstawski/playbook",
+      "sourceType": "github"
+    },
+    "website-motion": {
+      "commit": "94bbf9d970be248d07d983622ac829c5ec5e0f90",
+      "computedHash": "fd979a8e8165027c02285a3921132058d8171b5e08fe2701cb14884a1bea0cc8",
+      "skillPath": "skills/website/website-motion/SKILL.md",
+      "source": "filstawski/playbook",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
