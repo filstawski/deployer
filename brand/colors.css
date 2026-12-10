@@ -1,0 +1,42 @@
+/* Deployer's colors as CSS custom properties. The rules are in README.md. */
+:root {
+  color-scheme: light dark;
+
+  /* Brand */
+  --petrol: #062A31;
+  --signal: #5CCFE6;
+  --deep-signal: #0E7490;
+  --mist: #EEF5F6;
+
+  /* Surfaces and text */
+  --ground: #EEF5F6;
+  --card: #FFFFFF;
+  --line: #D5E2E5;
+  --text: #062A31;
+  --muted: #4E666C;
+  --accent: #0E7490;
+  --on-accent: #FFFFFF;
+
+  /* A preview's state, and nothing else */
+  --live: #15803D;
+  --time: #B45309;
+  --trouble: #B91C1C;
+  --quiet: #4E666C;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0B1A1E;
+    --card: #10262C;
+    --line: #1F3B43;
+    --text: #EAF7FA;
+    --muted: #9DB4BA;
+    --accent: #5CCFE6;
+    --on-accent: #062A31;
+
+    --live: #5BD48A;
+    --time: #F5B544;
+    --trouble: #FF8F8F;
+    --quiet: #9DB4BA;
+  }
+}

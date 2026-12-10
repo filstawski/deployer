@@ -27,6 +27,7 @@ cd android && ./gradlew testDebugUnitTest lintDebug   # the Android app; run aft
 | Server installation | `internal/install`, `install.sh` |
 | CLI installation | `install.sh`, `install.ps1` (Windows), `internal/release` |
 | The Android app | `android/`, [docs/android.md](docs/android.md) |
+| The logo, icons, colors, or tone of voice | [brand/README.md](brand/README.md) |
 
 [docs/architecture.md](docs/architecture.md) explains how the pieces fit together.
 

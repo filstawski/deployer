@@ -1,4 +1,15 @@
-# Deployer
+<h1 align="center">
+  <img src="brand/images/banner.svg" alt="Deployer: a branch, a URL, an end date." width="100%">
+</h1>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#everyday-commands">Commands</a> ·
+  <a href="#the-project-recipe">Project recipe</a> ·
+  <a href="docs/android.md">Android app</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
+</p>
 
 Self-hosted preview environments for Git branches. Give it a branch, get a URL,
 and it cleans up after itself.
@@ -20,6 +31,31 @@ Deploying design/a as shop-design-a → https://shop-design-a.previews.example.c
 │ Expires  2026-10-15 14:05 (in 3d)               │
 ╰─────────────────────────────────────────────────╯
 ```
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="25%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="brand/states/building-on-dark.svg"><img src="brand/states/building.svg" alt="" width="80"></picture><br>
+      <strong>Building</strong><br>
+      The URL already works and shows a&nbsp;progress page.
+    </td>
+    <td align="center" valign="top" width="25%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="brand/states/running-on-dark.svg"><img src="brand/states/running.svg" alt="" width="80"></picture><br>
+      <strong>Live</strong><br>
+      Visitors see the app. Its lifetime has started.
+    </td>
+    <td align="center" valign="top" width="25%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="brand/states/ending-on-dark.svg"><img src="brand/states/ending.svg" alt="" width="80"></picture><br>
+      <strong>Nearly over</strong><br>
+      <code>deployer extend</code> keeps it longer.
+    </td>
+    <td align="center" valign="top" width="25%">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="brand/states/expired-on-dark.svg"><img src="brand/states/expired.svg" alt="" width="80"></picture><br>
+      <strong>Expired</strong><br>
+      The app stops. A&nbsp;week later, the preview is removed.
+    </td>
+  </tr>
+</table>
 
 Deployer runs on one Linux server with Docker. Each deployment is built from an
 exact commit, runs in its own container and private network, gets its own HTTPS
@@ -161,6 +197,7 @@ for Node.js, static sites, and monorepos.
 - [Architecture](docs/architecture.md): components, lifecycle, and security model
 - [Development](docs/development.md): building, testing, and releasing Deployer
 - [Roadmap](ROADMAP.md) and [design notes](docs/design.md)
+- [Brand](brand/README.md): the logo, icons, and colors, and how to use them
 
 ## Limitations
 
