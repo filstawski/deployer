@@ -38,6 +38,8 @@ class LifetimesTest {
         assertEquals("2 weeks", durationLabel(14.days))
         assertEquals("30 days", durationLabel(30.days))
         assertEquals("1h 30m", durationLabel(90.minutes))
+        assertEquals("1d 12h", durationLabel(36.hours))
+        assertEquals("4d 21h", durationLabel(117.hours))
     }
 
     @Test fun limitsExtensionsLikeTheController() {

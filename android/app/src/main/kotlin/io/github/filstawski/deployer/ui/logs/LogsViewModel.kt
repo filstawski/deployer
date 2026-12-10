@@ -5,11 +5,12 @@ import io.github.filstawski.deployer.api.ApiException
 import io.github.filstawski.deployer.api.DeployerApi
 import io.github.filstawski.deployer.model.LogBuffer
 import io.github.filstawski.deployer.model.LogLine
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class LogsState(
     val build: Boolean,
@@ -41,10 +42,14 @@ class LogsViewModel(
     /** Bumped on every source switch, so a fetch for the old source is dropped. */
     private var generation = 0
 
+    /** Cuts the wait between reads short, so another source shows at once. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
     suspend fun poll() {
         while (true) {
-            if (!_state.value.paused) load()
-            delay(if (_state.value.build) buildPollMillis else appPollMillis)
+            // Paused, the output still has to be read once.
+            if (!_state.value.paused || !_state.value.loaded) load()
+            withTimeoutOrNull(if (_state.value.build) buildPollMillis else appPollMillis) { wake.receive() }
         }
     }
 
@@ -55,9 +60,13 @@ class LogsViewModel(
         offset = null
         operationId = null
         _state.update { LogsState(build = build, paused = it.paused) }
+        wake.trySend(Unit)
     }
 
-    fun setPaused(paused: Boolean) = _state.update { it.copy(paused = paused) }
+    fun setPaused(paused: Boolean) {
+        _state.update { it.copy(paused = paused) }
+        if (!paused) wake.trySend(Unit)
+    }
 
     /**
      * The lines as text, for copying or sharing: the newest, up to a size the

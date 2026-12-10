@@ -9,6 +9,7 @@ import io.github.filstawski.deployer.api.Deployment
 import io.github.filstawski.deployer.api.Operation
 import io.github.filstawski.deployer.api.OperationStatus
 import io.github.filstawski.deployer.api.ServerStatus
+import io.github.filstawski.deployer.api.State
 import io.github.filstawski.deployer.api.UpdateResult
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
@@ -34,6 +35,8 @@ data class DeploymentState(
     val message: String? = null,
     /** An update is building a new version while the current one keeps serving. */
     val updating: Boolean = false,
+    /** A version built earlier is being started again, so its build log says nothing new. */
+    val restarting: Boolean = false,
     /** The end of the build log, while something is being built. */
     val buildLog: List<String> = emptyList(),
     /** The deployment was destroyed from this screen; leave it. */
@@ -42,7 +45,7 @@ data class DeploymentState(
     val canWrite: Boolean get() = status?.token?.canWrite == true
 
     /** A build is running: the deployment's first, or an update's. */
-    val building: Boolean get() = deployment?.state?.inProgress == true || updating
+    val building: Boolean get() = deployment?.state?.inProgress == true && !restarting || updating
 }
 
 /**
@@ -56,8 +59,11 @@ class DeploymentViewModel(
     private val pollMillis: Long = 1_000,
     /** Called with the operation once the server accepted an action, to follow it after the app is left. */
     private val onSubmitted: (operationIds: List<String>) -> Unit = {},
+    /** What the list already knows, to show while the first refresh runs. */
+    known: Deployment? = null,
+    status: ServerStatus? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(DeploymentState())
+    private val _state = MutableStateFlow(DeploymentState(deployment = known, status = status))
     val state: StateFlow<DeploymentState> = _state.asStateFlow()
 
     private val visible = MutableStateFlow(false)
@@ -70,7 +76,7 @@ class DeploymentViewModel(
     private val started = AtomicLong()
     private val shown = AtomicLong()
 
-    /** The deployment's most recent operation, to tell when an update is building. */
+    /** The deployment's most recent operation, to tell what is being done with it. */
     private var latest: Operation? = null
 
     /** Refreshes while the screen is visible: often while something changes. */
@@ -80,7 +86,7 @@ class DeploymentViewModel(
             while (true) {
                 if (_state.value.status == null) loadStatus()
                 load()
-                val busy = _state.value.pending != null || _state.value.building
+                val busy = _state.value.let { it.pending != null || it.updating || it.deployment?.state?.inProgress == true }
                 withTimeoutOrNull(if (busy) 2_000L else 10_000L) { wake.receive() }
             }
         } finally {
@@ -91,8 +97,6 @@ class DeploymentViewModel(
     fun refresh() {
         viewModelScope.launch { load() }
     }
-
-    fun showMessage(text: String) = _state.update { it.copy(message = text) }
 
     fun messageShown() = _state.update { it.copy(message = null) }
 
@@ -126,11 +130,14 @@ class DeploymentViewModel(
             wake.trySend(Unit)
             onSubmitted(listOf(submitted.id))
             val finished = follow(submitted)
+            // First what came of it, so the screen goes from "Stopping" to "Stopped" without showing the old state between.
+            if (finished?.kind != "deployment.destroy") load()
             val name = _state.value.deployment?.name ?: ref
             _state.update {
                 when (finished?.status) {
-                    // The list shows the confirmation for a destroy, since this screen closes.
-                    OperationStatus.Succeeded if finished.kind == "deployment.destroy" -> it.copy(pending = null, destroyed = true)
+                    // The list shows the confirmation for a destroy, since this screen closes. Nothing can be done
+                    // with it anymore, so it stays pending.
+                    OperationStatus.Succeeded if finished.kind == "deployment.destroy" -> it.copy(destroyed = true)
                     OperationStatus.Succeeded -> it.copy(pending = null, message = done(finished, name))
                     OperationStatus.Failed, OperationStatus.Cancelled -> {
                         val error = finished.error ?: ApiError("FAILED", "The operation ${finished.status.wire}.")
@@ -139,7 +146,6 @@ class DeploymentViewModel(
                     else -> it.copy(pending = null)
                 }
             }
-            load()
         }
     }
 
@@ -193,15 +199,24 @@ class DeploymentViewModel(
         val request = started.incrementAndGet()
         try {
             val deployment = api.deployment(ref)
-            val updating = updateRunning(deployment)
-            val log = if (deployment.state.inProgress || updating) buildLogTail() else emptyList()
+            if (ending && deployment.state == State.Destroyed) return
+            val kind = runningKind(deployment)
+            val next = _state.value.copy(
+                deployment = deployment,
+                updating = kind == "deployment.update",
+                restarting = kind == "deployment.start" && deployment.state == State.Starting,
+            )
+            val log = if (next.building) buildLogTail() else emptyList()
             if (newest(request)) {
-                _state.update { it.copy(deployment = deployment, updating = updating, error = null, buildLog = log) }
+                _state.update { it.copy(deployment = deployment, updating = next.updating, restarting = next.restarting, error = null, buildLog = log) }
             }
         } catch (e: ApiException) {
-            if (newest(request)) _state.update { it.copy(error = e) }
+            if (newest(request) && !ending) _state.update { it.copy(error = e) }
         }
     }
+
+    /** It is being destroyed. Once the server doesn't have it anymore, the screen keeps what it showed until it closes. */
+    private val ending: Boolean get() = _state.value.pending == "Destroying"
 
     /** Records [request] as shown, unless a request started after it already was. */
     private fun newest(request: Long): Boolean {
@@ -213,12 +228,12 @@ class DeploymentViewModel(
     }
 
     /**
-     * Whether an update is building. The deployment stays running meanwhile,
-     * so this asks for its most recent operation, which may have been started
-     * from another device.
+     * What is being done with the deployment, such as "deployment.update", or
+     * null. Its state alone doesn't say: it stays running during an update.
+     * The operation may have been started from another device.
      */
-    private suspend fun updateRunning(deployment: Deployment): Boolean {
-        val id = deployment.operationId ?: return false
+    private suspend fun runningKind(deployment: Deployment): String? {
+        val id = deployment.operationId ?: return null
         val known = latest
         val operation = if (known != null && known.id == id && known.status.done) {
             known
@@ -226,10 +241,11 @@ class DeploymentViewModel(
             try {
                 api.operation(id).also { latest = it }
             } catch (_: ApiException) {
-                return _state.value.updating
+                // What it was a moment ago is the best guess.
+                return latest?.takeIf { !it.status.done }?.kind
             }
         }
-        return operation.kind == "deployment.update" && !operation.status.done
+        return operation.kind.takeIf { !operation.status.done }
     }
 
     private suspend fun buildLogTail(): List<String> = try {

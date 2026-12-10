@@ -1,6 +1,7 @@
 package io.github.filstawski.deployer
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,11 +17,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The app darkens its own lower edge; a second bar behind the buttons would cut it off.
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val container = (application as DeployerApplication).container
         if (savedInstanceState == null) receive(intent)
         setContent {
             DeployerTheme {
-                Surface(Modifier.fillMaxSize(), color = DeployerTheme.colors.background) {
+                Surface(Modifier.fillMaxSize(), color = DeployerTheme.colors.ground) {
                     DeployerApp(container)
                 }
             }

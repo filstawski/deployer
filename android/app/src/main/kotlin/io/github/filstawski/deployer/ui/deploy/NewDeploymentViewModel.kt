@@ -63,7 +63,7 @@ data class NewDeploymentState(
     /** How many of those deployed together did start, when some failed. */
     val started: Int = 0,
     /** The deployment that was started or updated: open it. */
-    val opened: String? = null,
+    val opened: Deployment? = null,
     /** Several branches were started: go back to the list, with this message. */
     val finished: String? = null,
 ) {
@@ -182,12 +182,7 @@ class NewDeploymentViewModel(
         branchesJob = viewModelScope.launch {
             try {
                 val branches = api.branches(project.id)
-                _state.update { s ->
-                    val loaded = s.copy(branches = branches, loadingBranches = false)
-                    // Start from the default branch, unless something was chosen while the list loaded.
-                    val default = branches.firstOrNull { it.default }
-                    if (default != null && s.selected.isEmpty()) choose(loaded, listOf(default.name)) else loaded
-                }
+                _state.update { it.copy(branches = branches, loadingBranches = false) }
             } catch (e: ApiException) {
                 _state.update { it.copy(loadingBranches = false, branchError = e) }
             }
@@ -196,12 +191,18 @@ class NewDeploymentViewModel(
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    /** A tap: chooses only [branch], or while picking several, adds or removes it. */
+    /**
+     * A tap: chooses only [branch], or nothing when it was the chosen one.
+     * While picking several, it adds or removes it; without any left, picking ends.
+     */
     fun selectBranch(branch: String) = _state.update { s ->
-        when {
-            s.picking -> choose(s, if (branch in s.selected) s.selected - branch else s.selected + branch)
-            else -> choose(s, listOf(branch)).copy(createNewFor = emptySet())
+        val selected = when {
+            branch in s.selected -> s.selected - branch
+            s.picking -> s.selected + branch
+            else -> listOf(branch)
         }
+        val chosen = choose(s, selected).copy(picking = s.picking && selected.isNotEmpty())
+        if (s.picking) chosen else chosen.copy(createNewFor = emptySet())
     }
 
     /** A long press: starts choosing several branches, beginning with [branch]. */
@@ -234,15 +235,15 @@ class NewDeploymentViewModel(
         val ttl = s.lifetime?.duration?.inWholeSeconds
         _state.update { it.copy(submitting = true, error = null, failures = emptyList()) }
         viewModelScope.launch {
-            // Each result is the operation and the deployment's name, as the server gave it. Leaving
+            // Each result is the operation and the deployment, as the server gave it. Leaving
             // the screen mustn't cut this short: what the server accepted still has to be followed.
             val outcomes = withContext(NonCancellable) {
                 runEach(plans, parallel = 3) { plan ->
                     if (plan.update != null) {
-                        api.update(plan.update.id) to plan.update.name
+                        api.update(plan.update.id) to plan.update
                     } else {
                         val created = api.deploy(CreateDeploymentRequest(project.id, plan.branch, plan.name, ttl))
-                        created.operation to created.deployment.name
+                        created.operation to created.deployment
                     }
                 }.also { outcomes ->
                     val started = outcomes.mapNotNull { it.result?.first?.id }

@@ -28,6 +28,7 @@ class TimeFormatTest {
 
     @Test fun shortTimesFitSmallSpaces() {
         assertEquals("18:40", format.short(Instant.parse("2026-10-28T17:40:00Z"), now))
+        assertEquals("shortly after midnight is not a day away", "00:30", format.short(Instant.parse("2026-10-28T23:30:00Z"), now))
         assertEquals("tomorrow", format.short(Instant.parse("2026-10-29T17:40:00Z"), now))
         assertEquals("Sat", format.short(Instant.parse("2026-10-31T17:40:00Z"), now))
         assertEquals("Nov 12", format.short(Instant.parse("2026-11-12T17:40:00Z"), now))

@@ -59,7 +59,7 @@ class BulkTest {
         assertEquals("a and b", names(listOf("a", "b")))
         assertEquals("a, b and c", names(listOf("a", "b", "c")))
         assertEquals("a, b, c, d and 2 more", names(listOf("a", "b", "c", "d", "e", "f")))
-        assertEquals("1 deployment", deployments(1))
-        assertEquals("3 deployments", deployments(3))
+        assertEquals("1 preview", previews(1))
+        assertEquals("3 previews", previews(3))
     }
 }

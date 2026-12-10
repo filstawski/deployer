@@ -28,14 +28,14 @@ fun formatDuration(d: Duration): String {
     }
 }
 
-/** Names a duration for people: "4 hours", "3 days", "2 weeks". */
+/** Names a duration for people: "4 hours", "3 days", "2 weeks", and "4d 21h" for one between two days. */
 fun durationLabel(d: Duration): String {
     fun unit(n: Long, name: String) = if (n == 1L) "1 $name" else "$n ${name}s"
     val week = 7.days
     return when {
         d.inWholeSeconds % week.inWholeSeconds == 0L && d / week <= 4.0 -> unit(d.inWholeDays / 7, "week")
         d.inWholeSeconds % 1.days.inWholeSeconds == 0L -> unit(d.inWholeDays, "day")
-        d.inWholeSeconds % 1.hours.inWholeSeconds == 0L -> unit(d.inWholeHours, "hour")
+        d.inWholeSeconds % 1.hours.inWholeSeconds == 0L && d < 1.days -> unit(d.inWholeHours, "hour")
         else -> formatDuration(d)
     }
 }

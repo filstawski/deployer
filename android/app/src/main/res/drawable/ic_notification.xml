@@ -1,26 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app's mark for the status bar, which shows only its shape. -->
+<!-- brand/emblem/emblem-small.svg for the status bar, which shows only its shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:pathData="M12,3l9,5 -9,5 -9,-5z"
-        android:strokeWidth="2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M3,13l9,5 9,-5"
-        android:strokeWidth="2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M3,17.5l9,5 9,-5"
-        android:strokeWidth="2"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:scaleX="0.3846"
+        android:scaleY="0.3846"
+        android:translateX="-0.3077"
+        android:translateY="-0.3077">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M6 6H32C33.57 6 35.11 6.14 36.6 6.41C33.77 9.05 32 12.82 32 17C32 21.89 34.42 26.22 38.14 28.85Q35.55 30.45 30.16 32.34Q25.39 34.02 22.75 35.47V18C22.75 16.21 21.29 14.75 19.5 14.75C17.71 14.75 16.25 16.21 16.25 18V46C16.25 47.79 17.71 49.25 19.5 49.25C21.29 49.25 22.75 47.79 22.75 46Q22.75 43.34 24.99 41.72Q26.78 40.42 32.32 38.48Q40.08 35.75 43.32 33.13Q44.31 32.33 45.13 31.44C45.58 31.48 46.04 31.5 46.5 31.5C50.86 31.5 54.77 29.58 57.42 26.53C57.8 28.3 58 30.13 58 32C58 46.36 46.36 58 32 58H6Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M37 17a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0Z" />
+    </group>
 </vector>

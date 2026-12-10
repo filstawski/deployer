@@ -4,31 +4,22 @@ import io.github.filstawski.deployer.api.Deployment
 import io.github.filstawski.deployer.api.State
 import kotlin.time.Duration.Companion.hours
 
-/** How a state reads at a glance; the CLI colors states the same way. */
-enum class Tone { Ok, Busy, Bad, Muted }
+/**
+ * The two things worth a color: something ends soon, or something failed.
+ * Everything else is neutral, and the dot's shape tells the states apart.
+ */
+enum class Tone { Time, Trouble }
 
-val State.tone: Tone
-    get() = when (this) {
-        State.Running -> Tone.Ok
-        State.Queued, State.Building, State.Starting, State.Expired -> Tone.Busy
-        State.Failed -> Tone.Bad
-        else -> Tone.Muted
-    }
-
-/** The CLI's state symbols: "● running", "◐ building", "✗ failed". */
-val State.symbol: String
-    get() = when (this) {
-        State.Running -> "●"
-        State.Queued, State.Building, State.Starting -> "◐"
-        State.Stopped -> "○"
-        State.Expired -> "◌"
-        State.Failed -> "✗"
-        else -> "–"
-    }
+/** What [this] deployment needs somebody for, or null while it needs nobody. */
+fun Deployment.tone(now: java.time.Instant): Tone? = when {
+    state == State.Failed -> Tone.Trouble
+    expiresSoon(now) -> Tone.Time
+    else -> null
+}
 
 val State.label: String get() = wire
 
-/** Groups for the list's filter chips. */
+/** Groups for the list's filters. */
 enum class StateFilter(val label: String) {
     All("All"),
     Running("Running"),

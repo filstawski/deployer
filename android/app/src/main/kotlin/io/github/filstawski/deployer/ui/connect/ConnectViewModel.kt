@@ -22,6 +22,8 @@ data class ConnectState(
     val error: ApiException? = null,
     /** Set once the server accepted the token and the connection is saved. */
     val connected: Connection? = null,
+    /** The accepted token may change deployments, not only look at them. */
+    val canWrite: Boolean = false,
 )
 
 /**
@@ -59,7 +61,7 @@ class ConnectViewModel(
                 val status = api(url.display(), current.token).server()
                 val name = status.domain.ifEmpty { url.host }
                 val connection = connections.add(name, url.display(), current.token)
-                _state.update { it.copy(busy = false, connected = connection) }
+                _state.update { it.copy(busy = false, connected = connection, canWrite = status.token.canWrite) }
             } catch (e: ApiException) {
                 _state.update { it.copy(busy = false, error = explain(e)) }
             }

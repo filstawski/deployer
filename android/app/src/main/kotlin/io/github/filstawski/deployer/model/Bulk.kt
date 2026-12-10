@@ -60,8 +60,8 @@ fun Deployment.extensionFor(choice: Duration?, maxTtl: Duration, now: Instant): 
     return if (choice == null) most else minOf(choice, most)
 }
 
-/** "3 deployments", "1 deployment". */
-fun deployments(count: Int) = if (count == 1) "1 deployment" else "$count deployments"
+/** "3 previews", "1 preview": what the app calls deployments. */
+fun previews(count: Int) = if (count == 1) "1 preview" else "$count previews"
 
 /** "a, b, and c", or the first few and how many more. */
 fun names(names: List<String>, show: Int = 4): String = when {

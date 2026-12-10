@@ -4,6 +4,7 @@ import io.github.filstawski.deployer.api.Deployment
 import io.github.filstawski.deployer.api.ServerStatus
 import io.github.filstawski.deployer.api.State
 import io.github.filstawski.deployer.data.KeyValueStore
+import io.github.filstawski.deployer.model.leaseLength
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,13 @@ data class WidgetData(
 )
 
 @Serializable
-data class WidgetRow(val name: String, val state: State, val expiresAt: String? = null)
+data class WidgetRow(
+    val name: String,
+    val state: State,
+    val expiresAt: String? = null,
+    /** The length of its whole lease, to show how much of it is left. */
+    val leaseSeconds: Long? = null,
+)
 
 /**
  * Keeps the widget's data, written by the app and by background checks. The
@@ -58,7 +65,7 @@ class WidgetStore(private val store: KeyValueStore) {
 }
 
 /**
- * The deployments worth a glance, most urgent first: building, then failed,
+ * The previews worth a glance, most urgent first: building, then failed,
  * then running by how soon they expire, then the rest.
  */
 fun rows(deployments: List<Deployment>, limit: Int = 5): List<WidgetRow> {
@@ -72,5 +79,5 @@ fun rows(deployments: List<Deployment>, limit: Int = 5): List<WidgetRow> {
         .filter { it.state != State.Destroyed }
         .sortedWith(compareBy<Deployment>({ rank(it) }, { it.expiresAt ?: java.time.Instant.MAX }))
         .take(limit)
-        .map { WidgetRow(it.name, it.state, it.expiresAt?.toString()) }
+        .map { WidgetRow(it.name, it.state, it.expiresAt?.toString(), it.leaseLength().inWholeSeconds) }
 }

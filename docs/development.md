@@ -81,6 +81,17 @@ at `http://10.0.2.2:7420`. Everything else, and every release build, requires
 HTTPS. A debug build installs over a release build made on the same computer, as
 both use its debug key.
 
+The app is a single screen. `ui/shell` holds the list, the open preview, and two
+surfaces attached to the screen's left edge, one at the top and one at the
+bottom. Every panel is one of those surfaces in another shape, so a new panel
+needs a shape in `ui/shell/Dock.kt` and its content. `ui/brand` draws the emblem
+and its dot, and `ui/motion` has the springs everything moves with.
+
+Nothing may jump or appear at once; the [brand rules](../brand/README.md#the-dot-shows-the-state)
+say how things change. To check a change, set **Animator duration scale** to 10x
+in the phone's developer options and watch it slowly, then turn animations off
+and make sure that everything still works.
+
 ## Conventions
 
 - **The API contract lives in `internal/domain`.** JSON field names, error codes,

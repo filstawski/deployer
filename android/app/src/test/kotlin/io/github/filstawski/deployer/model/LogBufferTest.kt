@@ -1,6 +1,7 @@
 package io.github.filstawski.deployer.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogBufferTest {
@@ -28,10 +29,28 @@ class LogBufferTest {
     }
 
     @Test fun colorsErrorsAndWarnings() {
-        assertEquals(Tone.Bad, classify("Error: card_declined"))
-        assertEquals(Tone.Bad, classify("#8 ERROR: process did not complete"))
-        assertEquals(Tone.Busy, classify("warn payments: using a test mode key"))
+        assertEquals(Tone.Trouble, classify("Error: card_declined"))
+        assertEquals(Tone.Trouble, classify("#8 ERROR: process did not complete"))
+        assertEquals(Tone.Time, classify("warn payments: using a test mode key"))
         assertEquals(null, classify("GET /checkout 200 in 48ms"))
         assertEquals("words inside others don't count", null, classify("GET /errors-page 200"))
+    }
+
+    @Test fun rereadLinesKeepTheirNumbers() {
+        val buffer = LogBuffer()
+        buffer.replace("a\nb\nb\nc\n")
+        val numbers = buffer.snapshot().associate { it.number to it.text }
+        // The first line scrolled out of what the server returns, and two came after the last.
+        buffer.replace("b\nb\nc\nd\ne\n")
+        val again = buffer.snapshot()
+        assertEquals(listOf("b", "b", "c", "d", "e"), again.map { it.text })
+        assertEquals(listOf("b", "b", "c"), again.take(3).map { numbers[it.number] })
+        assertEquals(again.size, again.map { it.number }.toSet().size)
+        // A restarted container starts over, with numbers of its own.
+        buffer.replace("x\ny")
+        assertEquals(listOf("x", "y"), buffer.snapshot().map { it.text })
+        assertTrue(buffer.snapshot().none { it.number in numbers })
+        buffer.replace("")
+        assertTrue(buffer.snapshot().isEmpty())
     }
 }

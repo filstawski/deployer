@@ -3,7 +3,9 @@ package io.github.filstawski.deployer.ui
 import io.github.filstawski.deployer.api.TestServer
 import io.github.filstawski.deployer.api.fixture
 import io.github.filstawski.deployer.api.json
+import io.github.filstawski.deployer.api.State
 import io.github.filstawski.deployer.model.BulkAction
+import io.github.filstawski.deployer.model.StateFilter
 import io.github.filstawski.deployer.ui.deploy.NewDeploymentViewModel
 import io.github.filstawski.deployer.ui.deployments.DeploymentsViewModel
 import io.github.filstawski.deployer.ui.deployment.DeploymentViewModel
@@ -24,7 +26,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeout
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -44,7 +49,13 @@ class ViewModelTests {
 
     @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
 
+    private val models = mutableListOf<ViewModel>()
+
+    /** Ends with the test, so nothing it left running reaches into the next one. */
+    private fun <T : ViewModel> keep(model: T): T = model.also(models::add)
+
     @After fun tearDown() {
+        runBlocking { models.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
         Dispatchers.resetMain()
         t.close()
     }
@@ -84,6 +95,44 @@ class ViewModelTests {
         }
     }
 
+    @Test fun anActionEndsTogetherWithItsResult() {
+        val polls = AtomicInteger()
+        route { r ->
+            when {
+                r.method == "POST" -> operation("deployment.stop", "queued")
+                r.url.encodedPath == "/v1/operations/op_1" ->
+                    operation("deployment.stop", if (polls.incrementAndGet() < 3) "running" else "succeeded")
+                r.url.encodedPath.startsWith("/v1/operations/") -> settled
+                else -> deployment(if (polls.get() < 3) "running" else "stopped")
+            }
+        }
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
+        visible(vm) {
+            vm.state.await { it.deployment != null }
+            vm.stop()
+            val ended = vm.state.await { it.pending == null }
+            assertEquals("no moment between that shows it running again", State.Stopped, ended.deployment?.state)
+            assertEquals("Stopped feat-checkout", ended.message)
+        }
+    }
+
+    @Test fun startingAgainShowsNoBuildLog() {
+        route { r ->
+            when {
+                r.url.encodedPath == "/v1/operations/op_s" -> operation("deployment.start", "running", id = "op_s")
+                r.url.encodedPath.endsWith("/logs") -> json("""{"data":{"logs":"Built it yesterday\n","offset":19}}""")
+                else -> deployment("starting", operation = "op_s")
+            }
+        }
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
+        visible(vm) {
+            val s = vm.state.await { it.deployment != null }
+            assertEquals(State.Starting, s.deployment?.state)
+            assertFalse("nothing is being built", s.building)
+            assertEquals(emptyList<String>(), s.buildLog)
+        }
+    }
+
     @Test fun anActionFollowsItsOperationUntilItFinishes() {
         val polls = AtomicInteger()
         route { r ->
@@ -95,7 +144,7 @@ class ViewModelTests {
                 else -> deployment()
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.stop()
             assertEquals("pending from the tap", "Stopping", vm.state.value.pending)
@@ -104,6 +153,16 @@ class ViewModelTests {
             assertNull(done.pending)
             assertEquals(3, polls.get())
         }
+    }
+
+    @Test fun theScreenStartsWithWhatTheListKnows() {
+        route { json(fixture("deployments.json")) }
+        val list = keep(DeploymentsViewModel(t.api))
+        visibleList(list) { list.state.await { it.loaded } }
+        val known = list.state.value.deployments.first()
+        val vm = keep(DeploymentViewModel(t.api, known.name, known = known, status = list.state.value.status))
+        assertEquals(known, vm.state.value.deployment)
+        assertTrue(vm.state.value.canWrite)
     }
 
     @Test fun operationsAreFollowedOnlyWhileTheScreenIsVisible() = runBlocking {
@@ -115,7 +174,7 @@ class ViewModelTests {
                 else -> deployment()
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         vm.stop()
         delay(200)
         assertEquals("no polling in the background", 0, polls.get())
@@ -136,7 +195,7 @@ class ViewModelTests {
                 else -> deployment(operation = if (submitted.get()) "op_u" else "op_8cf3q2m9xkwz")
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.state.await { it.deployment != null }
             // The next regular refresh is 10 seconds away; the build shows long before.
@@ -155,7 +214,7 @@ class ViewModelTests {
                 else -> deployment()
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.start()
             vm.start()
@@ -182,7 +241,7 @@ class ViewModelTests {
                 else -> deployment(if (stopped.get()) "stopped" else "running")
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             firstGet.await(5, TimeUnit.SECONDS)
             vm.stop()
@@ -204,7 +263,7 @@ class ViewModelTests {
                 else -> deployment()
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.start()
             val failed = vm.state.await { it.actionError != null }
@@ -215,7 +274,7 @@ class ViewModelTests {
 
     @Test fun aRejectedActionShowsTheServersError() {
         route { r -> if (r.method == "POST") json(fixture("error.json"), code = 409) else deployment() }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.stop()
             val rejected = vm.state.await { it.actionError != null }
@@ -236,7 +295,7 @@ class ViewModelTests {
                 else -> deployment()
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.update()
             assertEquals("feat-checkout is already at the latest commit", vm.state.await { it.message != null }.message)
@@ -252,7 +311,7 @@ class ViewModelTests {
                 else -> deployment(operation = "op_u")
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             val s = vm.state.await { it.deployment != null }
             assertTrue(s.updating)
@@ -272,7 +331,7 @@ class ViewModelTests {
                 else -> deployment(if (destroyed.get()) "destroyed" else "running")
             }
         }
-        val vm = DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10)
+        val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.destroy()
             val gone = vm.state.await { it.destroyed }
@@ -293,12 +352,19 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        // The first project and its default branch are chosen, with the CLI's name.
-        val ready = vm.state.await { it.branch != null }
-        assertEquals("main", ready.branch)
-        assertEquals("storefront-main", ready.name)
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        // The first project is open, and no branch is chosen before somebody does.
+        val ready = vm.state.await { it.branches.isNotEmpty() }
+        assertEquals("storefront", ready.project?.name)
+        assertEquals(emptyList<String>(), ready.selected)
+        assertFalse(ready.canSubmit)
         assertEquals(86_400L, ready.lifetime?.duration?.inWholeSeconds)
+
+        // A chosen branch gets the CLI's name; tapping it again takes it back.
+        vm.selectBranch("main")
+        assertEquals("storefront-main", vm.state.value.name)
+        vm.selectBranch("main")
+        assertNull(vm.state.value.branch)
 
         // A branch the list doesn't show can be typed.
         vm.setQuery("feature/x")
@@ -306,7 +372,7 @@ class ViewModelTests {
         vm.selectBranch("feature/x")
         assertEquals("storefront-feature-x", vm.state.value.name)
         vm.submit()
-        assertEquals("fix-cart-total", vm.state.await { it.opened != null }.opened)
+        assertEquals("fix-cart-total", vm.state.await { it.opened != null }.opened?.name)
         assertEquals(
             """{"project":"prj_9s6vn7ax49yx","ref":"feature/x","name":"storefront-feature-x","ttl_seconds":86400}""",
             body.get(),
@@ -324,12 +390,12 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        vm.state.await { it.branch != null }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.selectBranch("feat/checkout")
         assertEquals("feat-checkout", vm.state.value.existing?.name)
         vm.submit()
-        assertEquals("feat-checkout", vm.state.await { it.opened != null }.opened)
+        assertEquals("feat-checkout", vm.state.await { it.opened != null }.opened?.name)
         assertTrue(updated.get())
     }
 
@@ -343,8 +409,8 @@ class ViewModelTests {
                 else -> json(expired)
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        vm.state.await { it.branch != null }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.selectBranch("feat/checkout")
         assertNull(vm.state.value.existing)
         assertEquals("storefront-feat-checkout", vm.state.value.name)
@@ -358,15 +424,16 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        vm.state.await { it.branch != null }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.selectBranch("feat/checkout")
         assertEquals("feat-checkout", vm.state.value.existing?.name)
         vm.setCreateNew(true)
         assertNull(vm.state.value.existing)
         assertEquals("feat-checkout", vm.state.value.match?.name)
         assertTrue(vm.state.value.canSubmit)
-        // Choosing a branch again starts from the update offer.
+        // Choosing the branch again starts from the update offer.
+        vm.selectBranch("feat/checkout")
         vm.selectBranch("feat/checkout")
         assertEquals("feat-checkout", vm.state.value.existing?.name)
     }
@@ -379,8 +446,8 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        vm.state.await { it.branch != null }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.setName("Demo-For-Anna")
         assertEquals("demo-for-anna", vm.state.value.name)
         vm.selectBranch("feature/y")
@@ -416,14 +483,14 @@ class ViewModelTests {
                 else -> json(twoRunning())
             }
         }
-        val vm = DeploymentsViewModel(t.api, onSubmitted = { followed.set(it) }, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, onSubmitted = { followed.set(it) }, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             assertEquals(3, vm.state.value.selected.size)
             assertEquals("docs-v2 failed and isn't running", 2, vm.state.value.targets(BulkAction.Stop).size)
             vm.runBulk(BulkAction.Stop)
             assertTrue("selection ends when the action starts", vm.state.value.selected.isEmpty())
-            assertEquals("Stopped 2 deployments", vm.state.await { it.message != null }.message)
+            assertEquals("Stopped 2 previews", vm.state.await { it.message != null }.message)
             assertNull(vm.state.value.bulk)
             assertEquals(setOf("dep_k7m2q9x4abcd", "dep_b2x8n4v6qwer"), posts.toSet())
             assertEquals(setOf("op_dep_k7m2q9x4abcd", "op_dep_b2x8n4v6qwer"), followed.get().toSet())
@@ -440,7 +507,7 @@ class ViewModelTests {
                 else -> json(twoRunning())
             }
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             vm.runBulk(BulkAction.Stop)
@@ -466,11 +533,11 @@ class ViewModelTests {
                 else -> json(twoRunning(fixExpires = "2026-11-04T13:00:00Z"))
             }
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             vm.runBulk(BulkAction.Extend, 1.days)
-            assertEquals("Extended 3 deployments", vm.state.await { it.message != null }.message)
+            assertEquals("Extended 3 previews", vm.state.await { it.message != null }.message)
             assertEquals("""{"seconds":86400}""", bodies["dep_k7m2q9x4abcd"])
             assertEquals("""{"seconds":7140}""", bodies["dep_b2x8n4v6qwer"])
             // docs-v2 has no lease yet; its lifetime can still grow to the limit.
@@ -490,7 +557,7 @@ class ViewModelTests {
                 else -> json(twoRunning())
             }
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             vm.runBulk(BulkAction.Stop)
@@ -513,7 +580,7 @@ class ViewModelTests {
                 else -> json(twoRunning())
             }
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             vm.runBulk(BulkAction.Stop)
@@ -532,7 +599,7 @@ class ViewModelTests {
                 else -> json(twoRunning())
             }
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             vm.runBulk(BulkAction.Update)
@@ -548,13 +615,35 @@ class ViewModelTests {
         }
     }
 
+    @Test fun theListTakesInWhatOtherScreensChanged() {
+        route { json(fixture("deployments.json")) }
+        val vm = keep(DeploymentsViewModel(t.api))
+        visibleList(vm) { vm.state.await { it.loaded } }
+        val (first, second) = vm.state.value.deployments
+        vm.setFilter(StateFilter.Running)
+        vm.toggle(first)
+
+        // A newer version replaces the one shown; the list stays as it was filtered.
+        vm.take(first.copy(state = State.Stopped))
+        assertEquals(State.Stopped, vm.state.value.deployments.first().state)
+        assertEquals(StateFilter.Running, vm.state.value.filter)
+
+        // A new one comes first, and shows even if the filter would have hidden it.
+        vm.take(second.copy(id = "dep_new", name = "brand-new", state = State.Queued))
+        assertEquals("brand-new", vm.state.value.visible.first().name)
+
+        vm.remove(first.id)
+        assertFalse(vm.state.value.deployments.any { it.id == first.id })
+        assertFalse(vm.state.value.selecting)
+    }
+
     @Test fun deploymentsThatDisappearLeaveTheSelection() {
         val gone = AtomicBoolean(false)
         route { _ ->
             val list = twoRunning()
             json(if (gone.get()) list.replace("\"id\": \"dep_f5c1z7l0poiu\"", "\"id\": \"dep_other\"") else list)
         }
-        val vm = DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime })
+        val vm = keep(DeploymentsViewModel(t.api, pollMillis = 10, clock = { fixtureTime }))
         visibleList(vm) {
             vm.selectAllLoaded()
             assertTrue("dep_f5c1z7l0poiu" in vm.state.value.selected)
@@ -593,8 +682,8 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime }, onSubmitted = { followed.set(it) })
-        vm.state.await { it.branch == "main" }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }, onSubmitted = { followed.set(it) }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.pick("main")
         vm.setQuery("feature/x")
         vm.selectBranch("feature/x")
@@ -624,8 +713,8 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime }, onSubmitted = { followed.set(it) })
-        vm.state.await { it.branch == "main" }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }, onSubmitted = { followed.set(it) }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.pick("main")
         vm.selectBranch("feature/x")
         vm.submit()
@@ -643,11 +732,31 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
         vm.state.await { it.project != null && it.loadingBranches }
         vm.pick("feature/x")
         val loaded = vm.state.await { !it.loadingBranches }
-        assertEquals("the default branch isn't added on top", listOf("feature/x"), loaded.selected)
+        assertEquals(listOf("feature/x"), loaded.selected)
+    }
+
+    @Test fun pickingSeveralEndsWithTheLastBranch() = runBlocking {
+        route { r ->
+            when {
+                r.url.encodedPath == "/v1/projects" -> json(fixture("projects.json"))
+                r.url.encodedPath.endsWith("/branches") -> json(fixture("branches.json"))
+                else -> json(fixture("deployments.json"))
+            }
+        }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
+        vm.pick("main")
+        assertTrue(vm.state.value.picking)
+        vm.selectBranch("main")
+        assertFalse(vm.state.value.picking)
+        // From here on a tap chooses only one again.
+        vm.selectBranch("main")
+        vm.selectBranch("feature/x")
+        assertEquals(listOf("feature/x"), vm.state.value.selected)
     }
 
     @Test fun branchesThatFailStayChosenToTryAgain() = runBlocking {
@@ -661,8 +770,8 @@ class ViewModelTests {
                 else -> json(fixture("deployments.json"))
             }
         }
-        val vm = NewDeploymentViewModel(t.api, clock = { fixtureTime })
-        vm.state.await { it.branch == "main" }
+        val vm = keep(NewDeploymentViewModel(t.api, clock = { fixtureTime }))
+        vm.state.await { it.branches.isNotEmpty() }
         vm.pick("main")
         vm.selectBranch("feature/x")
         vm.submit()
@@ -690,7 +799,7 @@ class ViewModelTests {
                 else -> json("""{"data":{"logs":"spliced\n","offset":40}}""")
             }
         }
-        val vm = LogsViewModel(t.api, "feat-checkout", build = true, buildPollMillis = 10)
+        val vm = keep(LogsViewModel(t.api, "feat-checkout", build = true, buildPollMillis = 10))
         val job = launch(Dispatchers.Default) { vm.poll() }
         try {
             vm.state.await { s -> s.lines.map { it.text } == listOf("#1 load", "#2 npm ci", "#3 build") }
@@ -703,10 +812,32 @@ class ViewModelTests {
         }
     }
 
+    @Test fun theOtherLogIsReadAtOnceEvenWhilePaused() = runBlocking {
+        route { r ->
+            when {
+                !r.url.encodedPath.endsWith("/logs") -> deployment()
+                r.url.queryParameter("source") == "build" -> json("""{"data":{"logs":"#1 load\n","offset":8}}""")
+                else -> json("""{"data":{"logs":"listening\n"}}""")
+            }
+        }
+        // Only a switch can cut a wait this long short.
+        val vm = keep(LogsViewModel(t.api, "feat-checkout", build = false, appPollMillis = 600_000, buildPollMillis = 600_000))
+        val job = launch(Dispatchers.Default) { vm.poll() }
+        try {
+            vm.state.await { s -> s.lines.map { it.text } == listOf("listening") }
+            vm.setPaused(true)
+            vm.setBuild(true)
+            vm.state.await { s -> s.lines.map { it.text } == listOf("#1 load") }
+            assertTrue(vm.state.value.paused)
+        } finally {
+            job.cancel()
+        }
+    }
+
     @Test fun sharedLogsStaySmallEnoughToHandOver() = runBlocking {
         val long = (1..3_000).joinToString("\n", postfix = "\n") { "line $it " + "x".repeat(60) }
         route { json("""{"data":{"logs":${kotlinx.serialization.json.JsonPrimitive(long)}}}""") }
-        val vm = LogsViewModel(t.api, "feat-checkout", build = false, appPollMillis = 10)
+        val vm = keep(LogsViewModel(t.api, "feat-checkout", build = false, appPollMillis = 10))
         val job = launch(Dispatchers.Default) { vm.poll() }
         try {
             vm.state.await { it.lines.size == 3_000 }

@@ -1,6 +1,7 @@
 # Android app
 
-The Android app manages a server's deployments from your phone. You can:
+The Android app manages a server's deployments from your phone, where they are
+called previews. You can:
 
 - deploy branches, and update, stop, start, extend, or destroy deployments, one
   or several at a time;
@@ -51,8 +52,8 @@ server over SSH and the server has no `api.public_url`, pass the address:
 `deployer pair --server https://api.previews.example.com`.
 
 The token is encrypted with a key that stays in the phone's keystore, and is left
-out of backups and device transfers. To add or remove a server, tap the server
-name above the deployment list. Removing a server forgets its token on the
+out of backups and device transfers. To switch, add, or remove a server, tap its
+name at the top. Removing a server forgets its token on the
 phone. To make the token stop working, revoke it; the server list shows its ID:
 
 ```sh
@@ -61,55 +62,61 @@ deployer token revoke tok_3f9a2c7d1e5b
 
 ## What it does
 
-- **Deployments.** Each one's state, project, branch, and time left, and how many
-  are live out of the server's limit. Filter by state, and pull down to refresh.
-  The list refreshes every 10 seconds, and every 3 while something is building.
-  Deployments with less than an hour left offer **Extend** right in the list.
-- **Deploy.** Choose a project and a branch, or type a branch or commit. The app
-  suggests a name and offers the server's lifetimes, like `deployer deploy`. For
-  a branch that already has a preview, it offers to update that one, or you can
-  create another.
-- **A deployment.** Open, copy, or share its URL. Extend it by up to what the
+- **The list.** Each preview's state, project, branch, and time left. The line
+  under the headline says what needs you, and how many more previews the server
+  has room for. Filter by state, and pull down to refresh. The list refreshes
+  every 10 seconds, and every 3 while something is building. Previews with less
+  than an hour left offer **Extend** right in the list.
+- **Deploy a branch.** Choose a project and a branch, or type a branch or commit.
+  The app suggests a name and offers the server's lifetimes, like
+  `deployer deploy`. For a branch that already has a preview, it offers to update
+  that one, or you can create another.
+- **A preview.** Open, copy, or share its address. Extend it by up to what the
   server's `max_ttl` still allows. Update it to the latest commit of its branch,
   stop or start it, or destroy it. Update, stop, and destroy ask first. While it
   builds, including an update started from another device, the app shows the
-  end of the build log. A failed deployment shows why, and the hint.
+  end of the build log. A failed preview shows why, and the hint.
 - **Logs.** The app's output or the build log, following new lines as they
   arrive, and starting over when a new build begins. Scroll up to read;
   **Latest** jumps back. Copy or share the log (the newest 100,000 characters
   of a longer one).
+
+The dot is the preview. It starts full and drains as the lifetime runs out, turns
+while something is being built or started, and becomes a ring when the preview
+is stopped, a broken ring when it has expired, and a cross when it failed. Only
+two states have a color of their own: amber for less than an hour left, and red
+for failed.
 
 A token with the `viewer` role sees everything, without the buttons that change
 things.
 
 ## Several at once
 
-**Deployments.** Hold a deployment to start selecting, then tap others to add
-them; **Select all** takes every one the filter shows. The bar at the bottom
-offers Start, Stop, Update, Extend, and Destroy, each with how many of the
-selected it applies to: Stop counts the running ones, Start the stopped and
-failed ones that were built before. Stop, Update, and Destroy ask first; Update
-also starts stopped ones. Extend gives each deployment your choice,
-or as much of it as the server still allows that one; **Max** gives each its
-own maximum. A banner shows the progress, and afterwards what failed and why;
-**Hide** stops following a long run in the app, while notifications still say
-how it ends. Back ends selecting.
+**Previews.** Hold a preview to start choosing, then tap others to add them;
+**Choose all** takes every one the filter shows. The bar at the bottom offers
+Start, Stop, Update, Extend, and Destroy, each with how many of the chosen it
+applies to: Stop counts the running ones, Start the stopped and failed ones that
+were built before. Stop, Update, and Destroy ask first; Update also starts
+stopped ones. Extend gives each preview your choice, or as much of it as the
+server still allows that one; **Max** gives each its own maximum. The app shows
+the progress, and afterwards what failed and why. The cross or the back gesture
+ends choosing.
 
-**Branches.** On the deploy screen, hold a branch to choose several, then tap
-others to add or remove them. Each gets the name `deployer deploy` would
-suggest, unique among them. A branch that already has a preview updates it;
-**New instead** creates another. The lifetime applies to all new previews. If
-they won't all fit under the server's limit on live deployments, the app says
-so before you start. When some fail, the others start anyway, and the failed
-ones stay chosen with the reason, to try again.
+**Branches.** When deploying, hold a branch to choose several, then tap others to
+add or remove them. Each gets the name `deployer deploy` would suggest, unique
+among them. A branch that already has a preview updates it; tap **Update** next to
+it to create another instead. The lifetime applies to all new previews. If they
+won't all fit under the server's limit on live deployments, the app says so
+before you start. When some fail, the others start anyway, and the failed ones
+stay chosen with the reason, to try again.
 
 ## Notifications
 
-The app notifies you when a deployment becomes ready or fails, when an update
-finishes or fails, and when a running deployment has less than an hour left.
-That last notification has buttons to extend it. On Android 13 and later, the
-deployment list asks once whether to turn notifications on. You can switch them
-on or off in the server list.
+The app notifies you when a preview becomes ready or fails, when an update
+finishes or fails, and when a running preview has less than an hour left. That
+last notification has buttons to extend it. On Android 13 and later, the list
+asks once whether to turn notifications on. To switch them on or off later, tap
+the server's name.
 
 The server doesn't push anything; the phone asks it. Android lets apps check in
 the background about every 15 minutes, and less often when the battery is low.
@@ -120,8 +127,8 @@ the app is open, it shows changes on screen instead of notifying.
 ## Widget
 
 Long-press the home screen, choose **Widgets**, and add **Deployer**. It shows the
-current server's deployments, most urgent first, and refreshes with the app's
-background checks. Tap a deployment to open it.
+current server's previews, most urgent first, and refreshes with the app's
+background checks. Tap a preview to open it.
 
 ## Limitations
 

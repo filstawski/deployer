@@ -22,11 +22,19 @@ class LogBuffer(private val limit: Int = 5_000) {
         partial = pieces.last()
     }
 
-    /** Replaces everything with [text], as when re-reading the app's output. */
+    /**
+     * Shows [text] instead, as when re-reading the app's output. Lines that
+     * were already there keep their numbers, so a list can tell them from new ones.
+     */
     fun replace(text: String) {
-        lines.clear()
-        partial = ""
-        append(text)
+        val fresh = text.split('\n').map { it.trimEnd('\r') }
+        val complete = fresh.dropLast(1)
+        val old = (0..lines.size).first { from ->
+            lines.size - from <= complete.size && (from until lines.size).all { lines[it].text == complete[it - from] }
+        }
+        repeat(old) { lines.removeFirst() }
+        complete.drop(lines.size).forEach(::add)
+        partial = fresh.last()
     }
 
     private fun add(text: String) {
@@ -40,7 +48,7 @@ private val warnWords = Regex("""\b(warn|warning)\b""", RegexOption.IGNORE_CASE)
 
 /** Colors lines that look like errors or warnings; most lines stay plain. */
 fun classify(line: String): Tone? = when {
-    errorWords.containsMatchIn(line) -> Tone.Bad
-    warnWords.containsMatchIn(line) -> Tone.Busy
+    errorWords.containsMatchIn(line) -> Tone.Trouble
+    warnWords.containsMatchIn(line) -> Tone.Time
     else -> null
 }

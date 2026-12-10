@@ -11,8 +11,9 @@ The emblem is a D with a Git branch cut into it. Main stands inside the letter,
 your branch leaves it, and the dot at its end is the preview. The line that goes
 with it says what Deployer does: **A branch, a URL, an end date.**
 
-The README and the pages in [`internal/webui`](../internal/webui) use this brand
-today. The Android app and the CLI still have their earlier look.
+The README, the pages in [`internal/webui`](../internal/webui), and the
+[Android app](../docs/android.md) use this brand today. The CLI still has its
+earlier look.
 
 ## Pick a file
 
@@ -103,9 +104,20 @@ Green, amber, and red belong to the preview. Use them only for its state:
 | Trouble | `#B91C1C` | `#FF8F8F` | Failed or not responding |
 | Quiet | `#4E666C` | `#9DB4BA` | Stopped, and secondary text |
 
-[`colors.css`](colors.css) has these for both themes, with matching surfaces and
-lines. Its text and state colors keep a contrast of at least 4.5:1 on its page
-and card backgrounds.
+Somebody who looks after many previews at once would see color everywhere. The
+Android app therefore keeps it for what needs them, and in calmer tones. Signal
+marks the next useful step on a screen: the dot of its filled button.
+
+| State in the app | On light | On dark |
+| --- | --- | --- |
+| Running, building, starting | `#2E5B65` | `#B4CDD3` |
+| Running, nearly over | `#935706` | `#E5B36A` |
+| Failed | `#AD3A31` | `#EB938B` |
+| Stopped, expired | `#70848A` | `#71878D` |
+
+[`colors.css`](colors.css) has the brand's colors for both themes, with matching
+surfaces and lines. Its text and state colors keep a contrast of at least 4.5:1 on
+its page and card backgrounds.
 
 Terminals are the exception. The CLI uses the reader's own 16 ANSI colors: cyan
 for Signal, green, yellow, and red for the states.
@@ -115,7 +127,7 @@ for Signal, green, yellow, and red for the states.
 - **[Overpass](https://fonts.google.com/specimen/Overpass)**, weight 800, for
   headlines and pictures, and 600 for the line below them. It is an open typeface
   drawn from the lettering on American highway signs.
-- **The system font** for the app, and for everything but the headline on visitor
+- **The system font** for everything but headlines in the app and on visitor
   pages. Those pages load nothing from outside; the few Overpass letters they
   need are built in.
 - **Monospace** for commands, branches, and preview names.

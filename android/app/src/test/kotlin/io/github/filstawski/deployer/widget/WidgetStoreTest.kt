@@ -7,6 +7,7 @@ import io.github.filstawski.deployer.api.fixture
 import io.github.filstawski.deployer.data.KeyValueStore
 import io.github.filstawski.deployer.model.deployment
 import java.time.Instant
+import kotlin.time.Duration.Companion.days
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -28,6 +29,12 @@ class WidgetStoreTest {
         )
         assertEquals(listOf("building", "broken", "soon", "later", "stopped"), rows(list).map { it.name })
         assertEquals(2, rows(list, limit = 2).size)
+    }
+
+    @Test fun knowsTheWholeLeaseToShowWhatIsLeft() {
+        val extended = deployment(now.plusSeconds(90_000), ttl = 1.days, readyAt = now.minusSeconds(10_000))
+        assertEquals(100_000L, rows(listOf(extended)).single().leaseSeconds)
+        assertEquals(86_400L, rows(listOf(deployment(null, ttl = 1.days, state = State.Building))).single().leaseSeconds)
     }
 
     @Test fun savesOnlyWhatChanged() {

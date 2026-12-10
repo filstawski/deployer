@@ -21,25 +21,28 @@ import io.github.filstawski.deployer.model.TimeFormat
 import io.github.filstawski.deployer.model.durationLabel
 import io.github.filstawski.deployer.model.extendOptions
 import io.github.filstawski.deployer.model.formatDuration
+import io.github.filstawski.deployer.model.phoneTimes
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 
 /** Turns alerts into notifications, each opening its deployment in the app. */
-class Notifier(private val context: Context, private val times: TimeFormat = TimeFormat()) {
+class Notifier(private val context: Context) {
+    private val times: TimeFormat get() = phoneTimes(context)
+
     private val manager = NotificationManagerCompat.from(context)
 
     fun createChannels() {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(
-            NotificationChannel(CHANGES, "Deployment changes", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A deployment is ready, failed, or was updated."
+            NotificationChannel(CHANGES, "Preview changes", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A preview is ready, failed, or was updated."
             },
         )
         system.createNotificationChannel(
-            NotificationChannel(EXPIRY, "Expiry warnings", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A running deployment has less than an hour left."
+            NotificationChannel(EXPIRY, "Ending soon", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A running preview has less than an hour left."
             },
         )
     }
@@ -79,7 +82,7 @@ class Notifier(private val context: Context, private val times: TimeFormat = Tim
                 }
                 is Alert.Expiring -> {
                     builder
-                        .setContentTitle("${d.name} expires in ${formatDuration(alert.left)}")
+                        .setContentTitle("${d.name} ends in ${formatDuration(alert.left)}")
                         .setContentText(d.expiresAt?.let { "It stops ${times.at(it, now)} unless you extend it." } ?: "")
                     // Two of the usual extensions, as far as the server allows.
                     val options = if (canExtend) d.extendOptions(maxTtl, now) else emptyList()
@@ -100,11 +103,12 @@ class Notifier(private val context: Context, private val times: TimeFormat = Tim
         val builder = if (target != null) {
             base(connection, target, EXPIRY, showServer = false)
                 .setContentTitle("${target.name} was extended")
-                .setContentText(target.expiresAt?.let { "It now expires ${times.at(it, Instant.now())}." } ?: "")
+                .setContentText(target.expiresAt?.let { "It now ends ${times.at(it, Instant.now())}." } ?: "")
                 .setOnlyAlertOnce(true)
         } else {
             NotificationCompat.Builder(context, EXPIRY)
                 .setSmallIcon(R.drawable.ic_notification)
+                .setColor(context.getColor(R.color.notification))
                 .setContentTitle("Couldn't extend")
                 .setContentText(error)
                 .setAutoCancel(true)
@@ -115,6 +119,7 @@ class Notifier(private val context: Context, private val times: TimeFormat = Tim
     private fun base(connection: Connection, d: Deployment, channel: String, showServer: Boolean) =
         NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(R.color.notification))
             .setContentIntent(open(connection, d))
             .setAutoCancel(true)
             .apply { if (showServer) setSubText(connection.name) }

@@ -10,8 +10,8 @@ import io.github.filstawski.deployer.api.OperationStatus
 import io.github.filstawski.deployer.api.ServerStatus
 import io.github.filstawski.deployer.model.BulkAction
 import io.github.filstawski.deployer.model.StateFilter
-import io.github.filstawski.deployer.model.deployments
 import io.github.filstawski.deployer.model.extensionFor
+import io.github.filstawski.deployer.model.previews
 import io.github.filstawski.deployer.model.runEach
 import java.time.Instant
 import kotlin.time.Duration
@@ -35,6 +35,8 @@ data class BulkRun(
     val total: Int,
     /** How many have finished, well or not. */
     val done: Int = 0,
+    /** The names of those it is still working on. */
+    val waiting: Set<String> = emptySet(),
     /** Deployment names with why the action failed for them. */
     val failures: List<Pair<String, ApiException>> = emptyList(),
 ) {
@@ -53,7 +55,7 @@ data class DeploymentsState(
     /** Deployments chosen for a bulk action, by ID; selecting while not empty. */
     val selected: Set<String> = emptySet(),
     val bulk: BulkRun? = null,
-    /** A short confirmation to show once, such as "Stopped 3 deployments". */
+    /** A short confirmation to show once, such as "Stopped 3 previews". */
     val message: String? = null,
 ) {
     val visible: List<Deployment> get() = deployments.filter { filter.matches(it.state) }
@@ -147,7 +149,7 @@ class DeploymentsViewModel(
         val s = _state.value
         val targets = s.targets(action)
         if (targets.isEmpty() || s.bulk?.finished == false) return
-        _state.update { it.copy(selected = emptySet(), bulk = BulkRun(action, targets.size)) }
+        _state.update { it.copy(selected = emptySet(), bulk = BulkRun(action, targets.size, waiting = targets.map { d -> d.name }.toSet())) }
         bulkJob = viewModelScope.launch {
             if (action == BulkAction.Extend) {
                 extendAll(targets, extendBy, s.status?.deployments?.maxTtlSeconds?.seconds ?: Duration.ZERO)
@@ -177,7 +179,7 @@ class DeploymentsViewModel(
             val by = d.extensionFor(choice, maxTtl, now)
                 ?: throw ApiException(ApiException.INVALID_INPUT, "It already has the longest lifetime the server allows.")
             api.extend(d.id, by.inWholeSeconds).also(::replace)
-        }.forEach { o -> if (o.error != null) fail(o.item.name, o.error) else advance() }
+        }.forEach { o -> if (o.error != null) fail(o.item.name, o.error) else advance(o.item.name) }
     }
 
     /** An operation being followed, and how many times in a row looking it up failed. */
@@ -202,7 +204,7 @@ class DeploymentsViewModel(
                         } catch (e: ApiException) {
                             when {
                                 // Operations of a removed project go with it; nothing is left to follow.
-                                e.code == ApiException.NOT_FOUND -> null.also { advance() }
+                                e.code == ApiException.NOT_FOUND -> null.also { advance(followed.name) }
                                 followed.failures + 1 >= GIVE_UP -> null.also {
                                     fail(followed.name, ApiException(e.code, "Lost track of it: ${e.message} It continues on the server."))
                                 }
@@ -220,29 +222,48 @@ class DeploymentsViewModel(
         val error = op.error
         when (op.status) {
             OperationStatus.Queued, OperationStatus.Running -> return false
-            OperationStatus.Succeeded -> advance()
+            OperationStatus.Succeeded -> advance(name)
             OperationStatus.Failed, OperationStatus.Cancelled ->
                 fail(name, ApiException(error?.code ?: "FAILED", error?.message ?: "The operation ${op.status.wire}.", error?.hint))
             // Not knowing how it ended, don't claim it worked.
             OperationStatus.Unknown ->
-                fail(name, ApiException("UNKNOWN", "It ended in a way this app doesn't know. Check the deployment, or update the app."))
+                fail(name, ApiException("UNKNOWN", "It ended in a way this app doesn't know. Check the preview, or update the app."))
         }
         return true
     }
 
-    private fun advance() = _state.update { s -> s.copy(bulk = s.bulk?.let { it.copy(done = it.done + 1) }) }
+    private fun advance(name: String) = _state.update { s ->
+        s.copy(bulk = s.bulk?.let { it.copy(done = it.done + 1, waiting = it.waiting - name) })
+    }
 
     private fun fail(name: String, error: ApiException) = _state.update { s ->
-        s.copy(bulk = s.bulk?.let { it.copy(done = it.done + 1, failures = it.failures + (name to error)) })
+        s.copy(bulk = s.bulk?.let { it.copy(done = it.done + 1, waiting = it.waiting - name, failures = it.failures + (name to error)) })
     }
 
     /** Reports a clean run as a message, and keeps the banner when something failed. */
     private suspend fun finish() {
         _state.update { s ->
             val run = s.bulk ?: return@update s
-            if (run.failures.isEmpty()) s.copy(bulk = null, message = "${run.action.done} ${deployments(run.total)}") else s
+            if (run.failures.isEmpty()) s.copy(bulk = null, message = "${run.action.done} ${previews(run.total)}") else s
         }
         load()
+    }
+
+    /**
+     * Shows [deployment] as another screen just loaded it, and adds it when it
+     * is new, so the list doesn't wait for its next refresh.
+     */
+    fun take(deployment: Deployment) = _state.update { s ->
+        if (s.deployments.any { it.id == deployment.id }) {
+            s.copy(deployments = s.deployments.map { if (it.id == deployment.id) deployment else it })
+        } else {
+            s.copy(deployments = listOf(deployment) + s.deployments, filter = StateFilter.All)
+        }
+    }
+
+    /** Takes a destroyed deployment out of the list. */
+    fun remove(id: String) = _state.update { s ->
+        s.copy(deployments = s.deployments.filterNot { it.id == id }, selected = s.selected - id)
     }
 
     private fun replace(deployment: Deployment) = _state.update { s ->

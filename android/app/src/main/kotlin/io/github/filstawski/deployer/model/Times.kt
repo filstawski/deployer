@@ -1,5 +1,7 @@
 package io.github.filstawski.deployer.model
 
+import android.content.Context
+import android.text.format.DateFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -7,6 +9,10 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.time.toKotlinDuration
+
+/** Times in the phone's 12- or 24-hour style. */
+fun phoneTimes(context: Context): TimeFormat =
+    TimeFormat(time = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"))
 
 /**
  * Formats wall-clock times relative to today: "today at 18:40", "tomorrow at
@@ -34,14 +40,14 @@ class TimeFormat(
     }
 
     /**
-     * A compact time for small spaces: "18:40" today, then "tomorrow", a
-     * weekday, or a date.
+     * A compact time for small spaces: "18:40" today or within twelve hours,
+     * then "tomorrow", a weekday, or a date.
      */
     fun short(instant: Instant, now: Instant): String {
         val then = instant.atZone(zone)
         return when (ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), then.toLocalDate())) {
             0L -> then.format(time)
-            1L -> "tomorrow"
+            1L -> if (ChronoUnit.HOURS.between(now, instant) < 12) then.format(time) else "tomorrow"
             in 2L..6L -> then.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
             else -> then.format(date)
         }
