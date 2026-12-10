@@ -90,17 +90,17 @@ func TestRoutingAndStatusPages(t *testing.T) {
 	cases := []struct {
 		host   string
 		status int
+		state  string
 		text   string
-		poll   bool
 	}{
-		{"build.example.com", 503, "Preparing your preview", true},
-		{"off.example.com", 503, "offline", false},
-		{"bad.example.com", 503, "couldn&#39;t start", false},
-		{"missing.example.com", 404, "Preview not found", false},
+		{"build.example.com", 503, "building", "Preparing your preview"},
+		{"off.example.com", 503, "stopped", "offline"},
+		{"bad.example.com", 503, "failed", "couldn&#39;t start"},
+		{"missing.example.com", 404, "not_found", "Preview not found"},
 	}
 	for _, c := range cases {
 		resp, body := get(t, pub.URL, c.host, "/", "text/html,application/xhtml+xml")
-		if resp.StatusCode != c.status || !strings.Contains(body, c.text) || strings.Contains(body, "wait.js") != c.poll {
+		if resp.StatusCode != c.status || !strings.Contains(body, c.text) || !strings.Contains(body, `data-state="`+c.state+`"`) || !strings.Contains(body, pathWaitJS) {
 			t.Errorf("%s: %d %q", c.host, resp.StatusCode, body)
 		}
 		if resp.Header.Get("Cache-Control") != "no-store" {
@@ -113,13 +113,28 @@ func TestRoutingAndStatusPages(t *testing.T) {
 		}
 	}
 
-	_, body = get(t, pub.URL, "build.example.com", "/_deployer/status", "")
-	if !strings.Contains(body, `"ready":false`) {
-		t.Fatalf("status: %s", body)
+	// Status pages change in place, so the status carries the next page's words.
+	for host, want := range map[string]pageStatus{
+		"build.example.com": {State: "building", Busy: true, Title: "Preparing your preview"},
+		"off.example.com":   {State: "stopped", Title: "This preview is offline"},
+		"ok.example.com":    {State: "running", Ready: true, Title: "Your preview is ready"},
+	} {
+		_, body = get(t, pub.URL, host, pathStatus, "")
+		var got pageStatus
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("%s status: %v: %s", host, err, body)
+		}
+		if got.Message == "" || !strings.HasPrefix(got.Favicon, "data:image/svg+xml") {
+			t.Errorf("%s status is incomplete: %s", host, body)
+		}
+		got.Message, got.Favicon = "", ""
+		if got != want {
+			t.Errorf("%s status: got %+v, want %+v", host, got, want)
+		}
 	}
-	_, body = get(t, pub.URL, "ok.example.com", "/_deployer/status", "")
-	if !strings.Contains(body, `"ready":true`) {
-		t.Fatalf("status: %s", body)
+	resp, body = get(t, pub.URL, "build.example.com", pathWaitJS, "")
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") || !strings.Contains(body, pathStatus) {
+		t.Fatalf("script: %v %s", resp.Header, body)
 	}
 
 	// The gateway enforces expiry by itself.

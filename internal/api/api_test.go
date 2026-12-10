@@ -277,13 +277,20 @@ func TestGitHubEndpoints(t *testing.T) {
 	if r := call(t, env, deployer, "POST", "/v1/github/setup", nil); r.status != 403 {
 		t.Fatalf("non-admin started GitHub setup: %d", r.status)
 	}
-	resp, err := http.Get(env.Server.URL + "/v1/github/setup/" + strings.TrimPrefix(link.URL, "https://api.previews.test/v1/github/setup/"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
-		t.Fatalf("browser setup page: %d", resp.StatusCode)
+	// The first browser gets the setup page; another one is told what to run.
+	for _, want := range []struct {
+		status int
+		text   string
+	}{{200, "Create GitHub App</span></button>"}, {409, "<code>deployer github setup</code>"}} {
+		resp, err := http.Get(env.Server.URL + strings.TrimPrefix(link.URL, "https://api.previews.test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want.status || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(body), want.text) {
+			t.Fatalf("browser setup page: %d, want %d with %q", resp.StatusCode, want.status, want.text)
+		}
 	}
 }
 

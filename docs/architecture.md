@@ -158,8 +158,10 @@ For each request, the gateway looks up the `Host` header:
   connections end at expiry.
 - otherwise: a status page for browser navigations, and a small JSON body with
   the same status code for everything else, so API calls never receive a
-  misleading HTML 200. Progress pages poll `/_deployer/status` and reload the
-  original URL once the app is ready.
+  misleading HTML 200. While a preview is being prepared, its page polls
+  `/_deployer/status`. Other pages check when someone returns to the tab or
+  presses "Check again". A page shows a new state in place, and reloads the
+  original URL once the app is ready. Pages load nothing from outside.
 
 `/_deployer/` is reserved on every preview host. Until it receives its first
 route table, the gateway answers 503 for every host.

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	_ "embed"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,29 +12,31 @@ import (
 
 // page is a status page shown instead of the application.
 type page struct {
-	state   string
+	state   webui.State
 	status  int
 	title   string
 	message string
-	tone    string // a webui icon: muted, warn, or error; ignored while busy
-	busy    bool   // shows a spinner and polls until the state changes
+	busy    bool // polls until the state changes
 }
 
 var (
-	pageReady    = &page{state: "running", status: http.StatusOK}
-	pageBuilding = &page{state: "building", status: http.StatusServiceUnavailable, busy: true,
+	// pageReady is never served: the application answers instead. Its words are
+	// for a status page that is about to open the application.
+	pageReady = &page{state: webui.StateRunning, status: http.StatusOK,
+		title: "Your preview is ready", message: "Opening it now."}
+	pageBuilding = &page{state: webui.StateBuilding, status: http.StatusServiceUnavailable, busy: true,
 		title: "Preparing your preview", message: "This page opens automatically as soon as it's ready."}
-	pageStarting = &page{state: "starting", status: http.StatusServiceUnavailable, busy: true,
+	pageStarting = &page{state: webui.StateStarting, status: http.StatusServiceUnavailable, busy: true,
 		title: "Your preview is starting", message: "This page opens automatically as soon as it's ready."}
-	pageStopped = &page{state: "stopped", status: http.StatusServiceUnavailable, tone: "muted",
+	pageStopped = &page{state: webui.StateStopped, status: http.StatusServiceUnavailable,
 		title: "This preview is offline", message: "Its owner has paused it. Check back later."}
-	pageExpired = &page{state: "expired", status: http.StatusGone, tone: "warn",
+	pageExpired = &page{state: webui.StateExpired, status: http.StatusGone,
 		title: "This preview has expired", message: "Ask its owner for a new link."}
-	pageFailed = &page{state: "failed", status: http.StatusServiceUnavailable, tone: "error",
+	pageFailed = &page{state: webui.StateFailed, status: http.StatusServiceUnavailable,
 		title: "This preview couldn't start", message: "Its owner can see what went wrong in the deployment logs."}
-	pageNotFound = &page{state: "not_found", status: http.StatusNotFound, tone: "muted",
+	pageNotFound = &page{state: webui.StateNotFound, status: http.StatusNotFound,
 		title: "Preview not found", message: "Check the address, or ask for a new link."}
-	pageUnreachable = &page{state: "unreachable", status: http.StatusBadGateway, tone: "error",
+	pageUnreachable = &page{state: webui.StateUnreachable, status: http.StatusBadGateway,
 		title: "This preview isn't responding", message: "The app didn't answer. Try again in a moment."}
 )
 
@@ -68,7 +71,7 @@ func renderStatus(w http.ResponseWriter, r *http.Request, p *page) {
 		h.Set("Retry-After", strconv.Itoa(5))
 	}
 	if !isDocumentRequest(r) {
-		writeJSON(w, p.status, map[string]string{"state": p.state, "message": p.title})
+		writeJSON(w, p.status, map[string]string{"state": string(p.state), "message": p.title})
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -78,15 +81,23 @@ func renderStatus(w http.ResponseWriter, r *http.Request, p *page) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	host := r.Host
-	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host[i:], "]") {
-		host = host[:i]
-	}
-	view := webui.Page{Title: p.title, Message: p.message, Icon: webui.Icon(p.tone), Body: `<a href="">Check again</a>`, Footer: host}
-	if p.busy {
-		view.Icon, view.Script = webui.IconSpinner, pathWaitJS
-	}
-	webui.Render(w, view)
+	webui.Render(w, webui.Page{State: p.state, Title: p.title, Message: p.message, Host: r.Host, Script: pathWaitJS})
+}
+
+// pageStatus is what a status page polls to keep itself current. It carries the
+// words and tab icon of the page for the new state, so that the page can change
+// in place.
+type pageStatus struct {
+	State   webui.State `json:"state"`
+	Ready   bool        `json:"ready"`
+	Busy    bool        `json:"busy"`
+	Title   string      `json:"title"`
+	Message string      `json:"message"`
+	Favicon string      `json:"favicon"`
+}
+
+func (p *page) statusJSON() pageStatus {
+	return pageStatus{State: p.state, Ready: p == pageReady, Busy: p.busy, Title: p.title, Message: p.message, Favicon: webui.Favicon(p.state)}
 }
 
 // isDocumentRequest reports whether a browser is navigating to a page.
@@ -100,19 +111,7 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-// waitJS polls the gateway's status endpoint and reloads the original URL,
-// including its path and query, once the preview is ready or has reached a
-// state with its own page.
-const waitJS = `(function () {
-  var delay = 2000;
-  var final = ["running", "stopped", "expired", "failed", "not_found"];
-  function schedule() { setTimeout(check, delay); delay = Math.min(delay * 1.3, 15000); }
-  function check() {
-    fetch("/_deployer/status", { cache: "no-store" })
-      .then(function (r) { return r.json(); })
-      .then(function (s) { if (s.ready || final.indexOf(s.state) >= 0) { location.reload(); } else { schedule(); } })
-      .catch(schedule);
-  }
-  schedule();
-})();
-`
+// waitJS keeps a status page current. See wait.js.
+//
+//go:embed wait.js
+var waitJS string

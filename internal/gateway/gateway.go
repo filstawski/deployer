@@ -146,7 +146,7 @@ func (g *Gateway) Public() http.Handler {
 		}
 		if r.URL.Path == pathStatus {
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, map[string]any{"state": page.state, "ready": page == pageReady})
+			writeJSON(w, http.StatusOK, page.statusJSON())
 			return
 		}
 		if page != pageReady {

@@ -1,87 +1,116 @@
 // Package webui renders the small standalone HTML pages Deployer serves to
-// browsers: preview status pages and the GitHub connection flow.
+// browsers: preview status pages and the GitHub connection flow. A page is one
+// file that loads nothing from outside; see brand/README.md for its look.
 package webui
 
 import (
+	_ "embed"
+	"encoding/base64"
 	"html/template"
 	"io"
+	"strings"
 )
 
-// Icon selects the page's status indicator.
-type Icon string
+// State selects what the page's emblem shows. The dot at the end of its branch
+// is the preview.
+type State string
 
 const (
-	IconNone    Icon = ""
-	IconSpinner Icon = "spinner"
-	IconMuted   Icon = "muted"
-	IconOK      Icon = "ok"
-	IconWarn    Icon = "warn"
-	IconError   Icon = "error"
+	StateBuilding    State = "building"
+	StateStarting    State = "starting"
+	StateRunning     State = "running"
+	StateStopped     State = "stopped"
+	StateExpired     State = "expired"
+	StateFailed      State = "failed"
+	StateNotFound    State = "not_found"
+	StateUnreachable State = "unreachable"
+	// StateConnect is for setting something up, before there is a preview.
+	StateConnect State = "connect"
 )
 
 // Page is the content of one page.
 type Page struct {
+	State   State
 	Title   string
-	Icon    Icon
 	Message string
+	// Command is a command to run next, shown on a line of its own.
+	Command string
 	// Body is trusted HTML placed after the message.
-	Body   template.HTML
-	Footer string
-	// Script is the path of a same-origin script to load.
+	Body template.HTML
+	// Host is the hostname the page is shown for, with or without a port.
+	Host string
+	// Note is a detail in small print.
+	Note string
+	// Script is the path of a same-origin script that keeps the page current.
+	// It also adds a "Check again" button, which works without the script too.
 	Script string
 }
 
 // CSP is a Content-Security-Policy that permits exactly what pages need.
 // formAction lists extra allowed form targets.
 func CSP(formAction string) string {
-	policy := "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+	policy := "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 	if formAction != "" {
 		policy += "; form-action " + formAction
 	}
 	return policy
 }
 
-// Render writes p as a complete HTML document.
-func Render(w io.Writer, p Page) error { return page.Execute(w, p) }
+var (
+	//go:embed assets/page.html
+	pageHTML string
+	//go:embed assets/page.css
+	pageCSS string
+	//go:embed assets/favicon.svg
+	faviconSVG string
+	// The headline typeface, Overpass 800, cut down to ASCII. Its license is in
+	// assets/overpass-OFL.txt.
+	//go:embed assets/overpass-800.woff2
+	headlineFont []byte
 
-var page = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>{{.Title}}</title>
-<style>
-:root{color-scheme:light dark;--bg:#f6f6f7;--fg:#18181b;--muted:#6b6b76;--card:#fff;--line:#e5e5e9;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--error:#dc2626}
-@media (prefers-color-scheme:dark){:root{--bg:#0c0c0e;--fg:#f4f4f5;--muted:#a1a1aa;--card:#16161a;--line:#2a2a30;--accent:#60a5fa;--ok:#4ade80;--warn:#fbbf24;--error:#f87171}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{width:100%;max-width:440px;padding:32px;background:var(--card);border:1px solid var(--line);border-radius:16px}
-.icon{width:40px;height:40px;margin-bottom:22px;border-radius:50%}
-.spinner{border:3px solid var(--line);border-top-color:var(--accent);animation:spin .9s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
-.dot{display:grid;place-items:center;background:color-mix(in srgb,var(--tone) 16%,transparent)}
-.dot::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--tone)}
-.muted{--tone:var(--muted)}.ok{--tone:var(--ok)}.warn{--tone:var(--warn)}.error{--tone:var(--error)}
-h1{margin:0 0 6px;font-size:20px;line-height:1.3;font-weight:600}
-p{margin:0 0 22px;color:var(--muted)}
-ul{margin:0 0 22px;padding-left:20px;color:var(--muted)}
-a{color:var(--accent);font-weight:500;text-decoration:none}
-a:hover{text-decoration:underline}
-button{font:inherit;font-weight:600;color:#fff;background:var(--accent);border:0;border-radius:10px;padding:10px 18px;cursor:pointer}
-footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-</style>
-</head>
-<body>
-<main>
-{{if eq .Icon "spinner"}}<div class="icon spinner" aria-hidden="true"></div>{{else if .Icon}}<div class="icon dot {{.Icon}}" aria-hidden="true"></div>{{end}}
-<h1>{{.Title}}</h1>
-{{if .Message}}<p role="status">{{.Message}}</p>{{end}}
-{{.Body}}
-{{if .Footer}}<footer>{{.Footer}}</footer>{{end}}
-</main>
-{{if .Script}}<script src="{{.Script}}" defer></script>{{end}}
-</body>
-</html>
-`))
+	page  = template.Must(template.New("page").Parse(pageHTML))
+	style = template.CSS("@font-face{font-family:Overpass;font-weight:800;src:url(data:font/woff2;base64," +
+		base64.StdEncoding.EncodeToString(headlineFont) + ") format(\"woff2\")}\n" + pageCSS)
+)
+
+// Render writes p as a complete HTML document.
+func Render(w io.Writer, p Page) error {
+	name, domain := splitHost(p.Host)
+	return page.Execute(w, struct {
+		Page
+		Words        []string // of the title, which a status page moves one by one
+		Name, Domain string
+		Favicon      template.URL
+		Style        template.CSS
+	}{p, strings.Fields(p.Title), name, domain, template.URL(Favicon(p.State)), style})
+}
+
+// Favicon returns the browser tab's icon for a state as a data URL. A tab is
+// too small for the dot's shapes, so only its color changes.
+func Favicon(s State) string {
+	dot := "#EAF7FA"
+	switch s {
+	case StateBuilding, StateStarting:
+		dot = "#F5B544"
+	case StateRunning:
+		dot = "#5BD48A"
+	case StateFailed, StateUnreachable:
+		dot = "#FF8F8F"
+	case StateExpired:
+		dot = "#2F8DA3" // Dimmed, because amber would look like building.
+	}
+	svg := strings.Replace(strings.TrimSpace(faviconSVG), "DOT", dot, 1)
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
+}
+
+// splitHost drops the port and separates a preview's name, the first label,
+// from the domain it belongs to.
+func splitHost(host string) (name, domain string) {
+	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host[i:], "]") {
+		host = host[:i]
+	}
+	if i := strings.IndexByte(host, '.'); i > 0 && !strings.HasPrefix(host, "[") {
+		return host[:i], host[i:]
+	}
+	return host, ""
+}

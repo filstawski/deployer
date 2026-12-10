@@ -11,8 +11,8 @@ The emblem is a D with a Git branch cut into it. Main stands inside the letter,
 your branch leaves it, and the dot at its end is the preview. The line that goes
 with it says what Deployer does: **A branch, a URL, an end date.**
 
-The README uses this brand today. The Android app, the visitor pages, and the
-CLI still have their earlier look.
+The README and the pages in [`internal/webui`](../internal/webui) use this brand
+today. The Android app and the CLI still have their earlier look.
 
 ## Pick a file
 
@@ -71,7 +71,19 @@ A favicon is too small for these shapes, so only its dot's color changes:
 `favicon-building.svg`, `favicon-failed.svg`, and `favicon-expired.svg`. The
 expired dot is dimmed instead of amber, because amber would look like building.
 
-The turning arc stands still for people who ask for reduced motion.
+Visitor pages show two more: when the app isn't responding, a small dot sends out
+three rings (Trouble), and when there is no such preview, the dot has rolled off the D
+(Quiet).
+
+When a state changes on screen, turn one dot into the next instead of swapping
+pictures. Movement explains what happened: time drains out, an arc stalls, a dot
+falls. What touches melts together: commits bud off their source and run into
+the dot. Nothing jumps: what stays glides to its new place, what is new fades in,
+and what is gone fades out. Only work in progress loops. For people who ask for
+reduced motion, things fade but don't move.
+
+Every page ends with "Made with Deployer", the small emblem, and a link to the
+repository.
 
 ## Colors
 
@@ -103,8 +115,9 @@ for Signal, green, yellow, and red for the states.
 - **[Overpass](https://fonts.google.com/specimen/Overpass)**, weight 800, for
   headlines and pictures, and 600 for the line below them. It is an open typeface
   drawn from the lettering on American highway signs.
-- **The system font** for the app and visitor pages, which load nothing from
-  outside.
+- **The system font** for the app, and for everything but the headline on visitor
+  pages. Those pages load nothing from outside; the few Overpass letters they
+  need are built in.
 - **Monospace** for commands, branches, and preview names.
 
 ## Words
