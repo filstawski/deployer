@@ -89,6 +89,17 @@ primitive rather than the screen that showed the bug. Read
     release keeps the pointer's speed toward where the flick was going, then
     lands on our springs. Nothing locks input while it settles. New and not
     yet tuned by the user: see [P19](patterns.md#p19-drag-swipe-and-snap-sheets-drawers-carousels).
+17. **What touches, fuses.** When one shape runs into another, their edges
+    meet and melt together. Nothing stops a few pixels short and fades out.
+    Draw the joint itself: a fillet between the two shapes, or a
+    blur-and-threshold filter.
+18. **A morph hangs on one number,** from 0 to 1, that drives place, size,
+    radius and colour. Then it can be interrupted, held and reversed. Check
+    its middle: the shape must not pass through the background's colour and
+    vanish, and its label stays readable.
+19. **Long ways start softly.** Over a large part of the screen, a fast start
+    looks like a jump. Use a calmer spring (150/24.5) or
+    `cubic-bezier(.45, .05, .35, 1)` instead of `--ease-out`.
 
 ### Two intensity profiles, one vocabulary
 
@@ -221,7 +232,9 @@ website in two generations, and several client sites, September–November
 
 - **Not for non-React stacks as written.** The principles and tokens carry
   over to any web stack; the code assumes React 19, Next.js 16, Tailwind 4
-  and `motion` ≥ 13.
+  and `motion` ≥ 13. Phone apps and terminals have their own skills:
+  [app-mobile-ui](../../app-mobile-ui/SKILL.md) and
+  [cli-terminal-ui](../../cli-terminal-ui/SKILL.md).
 - **Client sites use the site profile's springs,** with visible bounce,
   tuned per business (decided 2026-11-03). The client-site template's
   no-bounce tweens (`bounce: 0`) are to be replaced, not copied.

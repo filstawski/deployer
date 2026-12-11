@@ -30,6 +30,13 @@ them reliable.
      press or release.
    - For motion shorter than the capture cadence, pause and seek:
      `getAnimations({ subtree: true })`, `pause()`, `currentTime = t`.
+   - Numbers miss what isn't a position: a part that pops in or out inside a
+     moving shape passes every probe. Also compare the painted pixels of
+     neighbouring frames in slow motion, and look for spots that appear or
+     vanish whole.
+   - Run the probe in WebKit too. Its computed style can be wrong in an
+     animation's last frame without being painted, so look at the picture
+     before fixing.
 
    Report numbers: the largest step between frames, when content and
    container settle, how many copies were alive at once, and overshoot
@@ -50,8 +57,10 @@ them reliable.
    - The phone keyboard shrinks the window; nothing may push the app bar
      out of view.
 6. **Send frames or clips with the report.** Include slowed frames, a short
-   clip or a contact sheet. The user has the last word on feel. Keep a
-   dev-only lab page for playing variants side by side.
+   clip or a contact sheet. A demo page follows the same rules as the
+   product, also between its own examples: the user judges what it shows.
+   The user has the last word on feel. Keep a dev-only lab page for playing
+   variants side by side.
 7. **Don't run look specs at the same time as the e2e suite** when both
    write the same auth storage file (cookies ignore ports): the e2e run gets
    signed out halfway and fails broadly. Give look specs their own

@@ -1,5 +1,19 @@
 {
   "skills": {
+    "app-mobile-ui": {
+      "commit": "3d1eecfd07fc5a83d8f3bc799c7377fac1f15a22",
+      "computedHash": "e8208f785c5abdb92acec3f91a4413068801e288391fb27ed403a0bdae521cbf",
+      "skillPath": "skills/app-mobile-ui/SKILL.md",
+      "source": "filstawski/playbook",
+      "sourceType": "github"
+    },
+    "cli-terminal-ui": {
+      "commit": "3d1eecfd07fc5a83d8f3bc799c7377fac1f15a22",
+      "computedHash": "c00070e150fafac22cbaca5133a18c9ef3b976008e401940441fb7f539bafdc2",
+      "skillPath": "skills/cli-terminal-ui/SKILL.md",
+      "source": "filstawski/playbook",
+      "sourceType": "github"
+    },
     "code-polish": {
       "computedHash": "7d9d80e1b37566dab22715c759819e4a58c9b1f2525459ccc33395076e6622ba",
       "skillPath": "skills/code-polish/SKILL.md",
@@ -68,8 +82,8 @@
       "sourceType": "github"
     },
     "website-motion": {
-      "commit": "94bbf9d970be248d07d983622ac829c5ec5e0f90",
-      "computedHash": "fd979a8e8165027c02285a3921132058d8171b5e08fe2701cb14884a1bea0cc8",
+      "commit": "3d1eecfd07fc5a83d8f3bc799c7377fac1f15a22",
+      "computedHash": "25cc31609537608a24b24bd1d88a9066d0d46313bf3e532ae45ff5f6062d4a1e",
       "skillPath": "skills/website/website-motion/SKILL.md",
       "source": "filstawski/playbook",
       "sourceType": "github"
