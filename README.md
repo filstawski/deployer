@@ -142,6 +142,8 @@ deployer init        # writes deployer.yaml; commit and push it
 deployer deploy
 ```
 
+![A deployment in the terminal: the answers, the build as a branch, and the live preview at its end](docs/images/cli-deploy.png)
+
 After you push more commits, `deployer update` brings the same preview up to date.
 
 Private GitHub repositories need a one-time [GitHub connection](docs/github.md).
@@ -150,6 +152,7 @@ Private GitHub repositories need a one-time [GitHub connection](docs/github.md).
 
 | Command | What it does |
 | --- | --- |
+| `deployer` | See all previews, and open, update, stop, extend, or destroy them |
 | `deployer deploy [--ref BRANCH] [--name NAME] [--ttl 3d]` | Deploy a branch as a new preview |
 | `deployer update [NAME]` | Rebuild a preview after you push, keeping its URL |
 | `deployer list` | List previews with their state, expiry, and URL |
@@ -196,6 +199,7 @@ for Node.js, static sites, and monorepos.
 - [HTTP API](docs/api.md)
 - [Architecture](docs/architecture.md): components, lifecycle, and security model
 - [Development](docs/development.md): building, testing, and releasing Deployer
+- [Terminal interface](docs/terminal-ui.md): how the CLI looks and moves, and its components
 - [Roadmap](ROADMAP.md) and [design notes](docs/design.md)
 - [Brand](brand/README.md): the logo, icons, and colors, and how to use them
 

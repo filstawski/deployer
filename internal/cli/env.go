@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/filstawski/deployer/internal/install"
 	"github.com/filstawski/deployer/internal/release"
+	"github.com/filstawski/deployer/internal/termui"
 	"golang.org/x/term"
 )
 
@@ -25,11 +26,19 @@ type Env struct {
 	// %APPDATA%\deployer on Windows.
 	ConfigDir string
 	// Interactive reports whether a person is at the terminal, which enables
-	// prompts and in-place progress output.
+	// prompts.
 	Interactive bool
-	// Terminal reports whether stdout is a terminal, which enables panels,
-	// styled tables, and color. Output for pipes and files stays plain.
+	// Terminal reports whether stdout is a terminal, which enables cards,
+	// styled lists, and color. Output for pipes and files stays plain.
 	Terminal bool
+	// Animate reports whether Stdin and Stderr are a real terminal that live
+	// views can run on.
+	Animate bool
+	// Still turns motion off in live views and forms.
+	Still bool
+	// DetectTheme asks the terminal for its colors. nil uses its 16 ANSI
+	// colors.
+	DetectTheme func() termui.Theme
 	// Width is the terminal's width in columns, or 0 if unknown.
 	Width int
 	// Environ is the process environment, used to detect color support.
@@ -68,14 +77,19 @@ func ProcessEnv() Env {
 		Environ:     os.Environ(),
 		OpenBrowser: openBrowser, Now: time.Now,
 	}
+	if os.Getenv("TERM") == "dumb" { // A terminal that can't move its cursor.
+		env.Interactive, env.Terminal = false, false
+	}
 	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil {
 		env.Width = w
 	} else if w, _, err := term.GetSize(int(os.Stderr.Fd())); err == nil {
 		env.Width = w
 	}
 	if env.Interactive {
-		env.Prompter = huhPrompter{in: os.Stdin, out: os.Stderr}
+		env.Prompter, env.Animate = formPrompter{}, true
 	}
+	env.Still = os.Getenv("DEPLOYER_MOTION") == "off"
+	env.DetectTheme = func() termui.Theme { return detectTheme(os.Getenv, os.Environ()) }
 	env.WorkDir, _ = os.Getwd()
 	home, _ := os.UserHomeDir()
 	env.ConfigDir = configDir(os.Getenv, runtime.GOOS, home)

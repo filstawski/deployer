@@ -17,6 +17,7 @@ cd android && ./gradlew testDebugUnitTest lintDebug   # the Android app; run aft
 | Change | Start in |
 | --- | --- |
 | A CLI command or its output | `internal/cli` |
+| How the CLI looks, asks, and moves | `internal/termui`, after reading [docs/terminal-ui.md](docs/terminal-ui.md); try it with `make demo` |
 | An API endpoint | `internal/api/routes.go`, the client in `internal/client`, types in `internal/domain` |
 | Deployment behavior (build, start, stop, expiry) | `internal/controller` |
 | How operations are queued or retried | `internal/operations` |

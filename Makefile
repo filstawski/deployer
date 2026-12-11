@@ -6,7 +6,7 @@ export CGO_ENABLED := 0
 CLIENT_PACKAGES = $(shell GOOS=windows go list -deps ./cmd/deployer | grep '^github.com/filstawski/deployer')
 
 .DEFAULT_GOAL := help
-.PHONY: help build test check fmt e2e gateway-image dev release clean
+.PHONY: help build test check fmt e2e gateway-image dev demo release clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -34,6 +34,9 @@ gateway-image: ## Build deployer-gateway:dev for the local Docker daemon
 
 dev: build gateway-image ## Run a local controller (see docs/development.md)
 	./bin/deployerd serve --config examples/dev-server.yaml
+
+demo: ## Try the CLI against a server with scripted builds, without Docker
+	@go run ./internal/testenv/demo
 
 release: ## Build release assets into dist/ (make release VERSION=v1.2.3)
 	./scripts/release.sh $(VERSION)

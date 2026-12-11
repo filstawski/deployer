@@ -4,12 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/filstawski/deployer/internal/client"
 	"github.com/filstawski/deployer/internal/domain"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/spf13/cobra"
 )
 
@@ -123,12 +124,13 @@ func (a *app) previewOf(ctx context.Context, c *client.Client, repo *localRepo, 
 		return "", usage("%s has %d previews: %s", branch, len(matches), strings.Join(names, ", ")).
 			WithHint("name one: deployer update %s", matches[0].Name)
 	}
-	options := make([]Option, len(matches))
+	options := make([]termui.Option, len(matches))
 	for n, d := range matches {
-		options[n] = Option{Label: deploymentLabel(d), Value: d.Name}
+		options[n] = a.deploymentOption(d)
 	}
 	choice := options[0].Value
-	return choice, a.ask(Field{Title: "Which preview of " + branch + " do you want to update?", Options: options, Value: &choice})
+	err = a.ask(ctx, termui.Field{Title: "Which preview of " + branch + " do you want to update?", Label: "Preview", Options: options, Value: &choice})
+	return choice, err
 }
 
 // offerUpdate asks, before the deploy form, whether to update an existing
@@ -142,18 +144,21 @@ func (a *app) offerUpdate(ctx context.Context, c *client.Client, project, branch
 	if err != nil {
 		return "", err
 	}
-	var options []Option
+	var options []termui.Option
 	for _, d := range list {
 		if d.Ref == branch && !d.ExpiredAt(a.env.Now()) {
-			options = append(options, Option{Label: fmt.Sprintf("Update %s  (%s, %s)", d.Name, d.State, d.Commit[:min(7, len(d.Commit))]), Value: d.Name})
+			o := a.deploymentOption(d)
+			o.Label, o.Detail = "Update "+d.Name, stateText(d, a.env.Now())
+			options = append(options, o)
 		}
 	}
 	if len(options) == 0 {
 		return "", nil
 	}
-	options = append(options, Option{Label: "Create a new preview", Value: ""})
+	options = append(options, termui.Option{Label: "Create a new preview"})
 	choice := options[0].Value
-	err = a.ask(Field{
+	err = a.ask(ctx, termui.Field{
+		Label:       "Deploy",
 		Title:       branch + " already has a preview. Update it?",
 		Description: "Updating rebuilds it from the latest pushed commit and keeps its URL.",
 		Options:     options, Value: &choice,
@@ -181,52 +186,62 @@ func (a *app) update(ctx context.Context, c *client.Client, name, ref string, re
 	st := a.out.st
 	if o.detach {
 		return a.out.result(resp, func() {
-			if !st.enabled {
+			if !st.Enabled {
 				a.out.line("Queued an update of %s", d.Name)
 				a.out.line("\nFollow progress with: deployer operation wait %s", op.ID)
 				return
 			}
-			a.out.details(panel{
-				title: "Queued an update of " + d.Name, accent: colorBusy,
-				lines: []string{st.url(d.URL)},
-				notes: []string{"Follow it with: " + st.command("deployer operation wait "+op.ID)},
+			a.out.details(termui.Card{
+				Dot: st.Dot(termui.Busy, a.env.Now()), Title: st.Bold(d.Name) + " will be updated",
+				Lines: []string{st.URL(d.URL)},
+				Notes: []string{st.Quiet("Follow it with: ") + st.Signal("deployer operation wait "+op.ID)},
 			})
 		})
 	}
-	es := a.errs
-	a.progress("Updating %s from %s → %s", es.bold(d.Name), es.bold(refAt(d)), es.url(d.URL))
-	if d, err = a.waitDeployment(ctx, c, op, o.timeout, o.follow); err != nil {
-		return err
+	if a.env.Animate {
+		a.fact("Preview", a.errs.Bold(d.Name))
+		a.fact("Branch", a.errs.Bold(cmp.Or(ref, d.Ref)))
+		a.fact("Address", a.errs.URL(d.URL))
+	} else {
+		a.progress("Updating %s from %s → %s", a.errs.Bold(d.Name), a.errs.Bold(refAt(d)), a.errs.URL(d.URL))
 	}
+	waiting, w := a.startWork(ctx, buildWork, o.follow)
+	updated, err := a.waitDeployment(waiting, c, op, o.timeout, w, o.follow)
+	if errors.Is(err, errDetached) {
+		return a.leave(w, op)
+	}
+	if err != nil {
+		return a.failWork(w, "The update failed", err, a.afterFix(d))
+	}
+	d = updated
 	if op, err = c.Operation(ctx, op.ID); err != nil {
-		return err
+		return a.failWork(w, "The update failed", err, "")
 	}
 	resp.Deployment, resp.Operation = d, op
 	var result domain.UpdateResult
 	json.Unmarshal(op.Result, &result)
-	return a.out.result(resp, func() {
-		title, note := d.Name+" is updated", ""
-		if !result.Changed {
-			title = d.Name + " is already up to date"
-			note = "Push new commits to " + d.Ref + ", then run deployer update again."
-		}
-		if !st.enabled {
+	title, note := d.Name+" is updated", ""
+	if !result.Changed {
+		title = d.Name + " is already up to date"
+		note = "Push new commits to " + d.Ref + ", then run deployer update again."
+	}
+	card, emblem := a.liveCard(st, d, title)
+	card.Fields = append(card.Fields, [2]string{"Before", st.Quiet(previous(result))})
+	outcome := termui.Outcome{Card: &card, Emblem: &emblem}
+	if note != "" {
+		outcome.Text, outcome.Next = "Nothing new to build", a.errs.Quiet(note)
+	}
+	return a.succeed(w, resp, outcome, func() {
+		if !st.Enabled {
 			a.out.success("%s: %s", title, d.URL)
 			a.out.fields([][2]string{{"  Ref", refAt(d)}, {"  Previous", previous(result)}, {"  Expires", a.out.when(d.ExpiresAt)}})
 			return
 		}
-		p := panel{
-			title: st.ok("✓ ") + title, accent: colorOK,
-			lines: []string{st.url(d.URL)},
-			fields: [][2]string{
-				{"Ref", styledRef(st, d)}, {"Previous", st.muted(previous(result))},
-				{"Expires", st.bold(a.out.when(d.ExpiresAt))},
-			},
-		}
+		card.Side = emblem.Lines(st, a.env.Now())
 		if note != "" {
-			p.notes = []string{st.muted(note)}
+			card.Notes = []string{st.Quiet(note)}
 		}
-		a.out.details(p)
+		a.out.details(card)
 	})
 }
 

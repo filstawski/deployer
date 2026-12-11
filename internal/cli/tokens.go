@@ -8,6 +8,7 @@ import (
 	"github.com/filstawski/deployer/internal/client"
 	"github.com/filstawski/deployer/internal/domain"
 	"github.com/filstawski/deployer/internal/secretfile"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/spf13/cobra"
 )
 
@@ -62,7 +63,7 @@ Roles:
 					a.out.line("  Saved to %s (mode 600)", output)
 					return
 				}
-				a.out.line("\n  %s\n", a.out.st.bold(created.Secret))
+				a.out.line("\n  %s\n", a.out.st.Bold(created.Secret))
 				a.out.line("This secret is shown once. Use it with: deployer login %s", a.loginURL(ctx, c))
 			})
 		},
@@ -95,14 +96,17 @@ Roles:
 				now := a.env.Now()
 				for i, t := range tokens {
 					st := a.out.st
-					state := st.ok("active")
+					dot, state := termui.Running, "active"
 					switch {
 					case t.RevokedAt != nil:
-						state = st.muted("revoked")
+						dot, state = termui.Stopped, "revoked"
 					case !t.Active(now):
-						state = st.warn("expired")
+						dot, state = termui.Expired, "expired"
 					}
-					rows[i] = []string{st.muted(t.ID), st.bold(t.Name), domain.FormatScopes(t.Scopes), strings.Join(t.Projects, ","), expiry(t.ExpiresAt, a.out), state}
+					if st.Enabled {
+						state = st.Dot(dot, now) + " " + state
+					}
+					rows[i] = []string{st.Quiet(t.ID), st.Bold(t.Name), domain.FormatScopes(t.Scopes), strings.Join(t.Projects, ","), expiry(t.ExpiresAt, a.out), state}
 				}
 				a.out.table([]string{"ID", "NAME", "SCOPES", "PROJECTS", "EXPIRES", "STATE"}, rows)
 			})

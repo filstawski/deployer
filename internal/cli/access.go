@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/filstawski/deployer/internal/domain"
 	"github.com/filstawski/deployer/internal/secretfile"
 	"github.com/filstawski/deployer/internal/sshtunnel"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/filstawski/deployer/internal/version"
 	"github.com/spf13/cobra"
 )
@@ -35,7 +37,7 @@ is not exposed publicly.`,
 		Args: maxArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			url, err := a.serverURLArg(args)
+			url, err := a.serverURLArg(ctx, args)
 			if err != nil {
 				return err
 			}
@@ -45,20 +47,23 @@ is not exposed publicly.`,
 			if !contextName.MatchString(name) {
 				return usage("invalid context name %q", name)
 			}
-			token, err := a.readToken(stdin)
+			token, err := a.readToken(ctx, stdin)
 			if err != nil {
 				return err
 			}
 			conn := connection{URL: url, APIPort: apiPort, Token: token}
-			c, closeFn, err := dial(ctx, conn)
+			waiting, w := a.startWork(ctx, termui.WorkOptions{}, false)
+			w.name("Connecting to " + url)
+			c, closeFn, err := dial(waiting, conn)
 			if err != nil {
-				return err
+				return a.failWork(w, "Could not connect", err, "")
 			}
 			defer closeFn()
-			status, err := c.Status(ctx)
+			status, err := c.Status(waiting)
 			if err != nil {
-				return err
+				return a.failWork(w, "Could not connect", err, "")
 			}
+			w.finish(termui.Outcome{Dot: termui.Done, Text: "Connected to " + url})
 			path := a.env.tokenPath(name)
 			if err := secretfile.Replace(path, token); err != nil {
 				return err
@@ -73,7 +78,16 @@ is not exposed publicly.`,
 				return err
 			}
 			return a.out.result(map[string]any{"context": name, "url": url, "server": status}, func() {
-				a.out.success("Logged in to %s as %s (context %q)", a.out.st.url(url), a.out.st.bold(status.Token.Name), name)
+				if st := a.out.st; st.Enabled {
+					a.out.details(termui.Card{
+						Title: st.Bold(status.Domain), Side: a.logo(st),
+						Lines:  []string{"Previews appear at " + st.Bold(strings.ReplaceAll(status.PreviewURL, "{name}", "NAME"))},
+						Fields: [][2]string{{"Token", status.Token.Name}, {"Saved as", name}},
+						Notes:  []string{st.Quiet("Deploy the current branch of a repository: ") + st.Signal("deployer deploy")},
+					})
+					return
+				}
+				a.out.success("Logged in to %s as %s (context %q)", a.out.st.URL(url), a.out.st.Bold(status.Token.Name), name)
 				a.out.line("  Previews are served at %s", strings.ReplaceAll(status.PreviewURL, "{name}", "NAME"))
 			})
 		},
@@ -85,7 +99,7 @@ is not exposed publicly.`,
 }
 
 // serverURLArg returns the server URL from the arguments, or asks for it.
-func (a *app) serverURLArg(args []string) (string, error) {
+func (a *app) serverURLArg(ctx context.Context, args []string) (string, error) {
 	if len(args) == 1 {
 		return strings.TrimRight(args[0], "/"), nil
 	}
@@ -93,7 +107,7 @@ func (a *app) serverURLArg(args []string) (string, error) {
 		return "", usage("deployer login needs the server URL, such as https://api.example.com")
 	}
 	var url string
-	err := a.ask(Field{
+	err := a.ask(ctx, termui.Field{
 		Title: "Server", Description: "Your Deployer API, such as https://api.example.com", Value: &url,
 		Validate: func(v string) error {
 			if strings.HasPrefix(v, "ssh://") {
@@ -106,7 +120,7 @@ func (a *app) serverURLArg(args []string) (string, error) {
 	return strings.TrimRight(url, "/"), err
 }
 
-func (a *app) readToken(stdin bool) (string, error) {
+func (a *app) readToken(ctx context.Context, stdin bool) (string, error) {
 	var token string
 	switch {
 	case stdin:
@@ -116,8 +130,8 @@ func (a *app) readToken(stdin bool) (string, error) {
 		}
 		token = line
 	case a.canPrompt():
-		err := a.ask(Field{
-			Title: "API token", Description: "Create one on the server with: deployer token create laptop", Value: &token, Secret: true,
+		err := a.ask(ctx, termui.Field{
+			Title: "API token", Label: "Token", Description: "Create one on the server with: deployer token create laptop", Value: &token, Secret: true,
 			Validate: func(v string) error {
 				if !domain.ValidTokenSecret(v) {
 					return fmt.Errorf("tokens start with dpl_")
@@ -201,7 +215,10 @@ func (a *app) contextCommand() *cobra.Command {
 				for _, name := range saved.names() {
 					current := ""
 					if name == saved.Current {
-						current = a.out.st.ok("*")
+						current = "*"
+						if a.out.st.Enabled {
+							current = a.out.st.Signal("●")
+						}
 					}
 					rows = append(rows, []string{current, name, saved.Contexts[name].URL})
 				}
@@ -248,38 +265,44 @@ func (a *app) statusCommand() *cobra.Command {
 			}
 			return a.out.result(s, func() {
 				st := a.out.st
-				github := st.warn("not connected") + st.muted(" · deployer github setup")
+				github := st.Warn("not connected") + st.Quiet(" · deployer github setup")
 				if s.GitHub {
-					github = st.ok("connected")
+					github = "connected"
 				}
-				versions := s.Version + st.muted(" · CLI "+version.Version)
+				versions := s.Version + st.Quiet(" · CLI "+version.Version)
 				if s.Version != version.Version {
-					versions = st.warn(s.Version) + st.muted(" · CLI ") + st.warn(version.Version)
+					versions = st.Warn(s.Version) + st.Quiet(" · CLI ") + st.Warn(version.Version)
 				}
-				p := panel{
-					title: "Deployer · " + s.Domain, accent: colorAccent,
-					lines: []string{st.url(c.BaseURL())},
-					fields: [][2]string{
+				limits := s.Deployments
+				card := termui.Card{
+					Title: st.Bold(s.Domain), Side: a.logo(st),
+					Lines: []string{st.URL(c.BaseURL())},
+					Fields: [][2]string{
 						{"Using", a.conn.Source},
 						{"Version", versions},
 						{"Previews", strings.ReplaceAll(s.PreviewURL, "{name}", "NAME")},
-						{"Deployments", fmt.Sprintf("%s of %d", st.bold(fmt.Sprint(s.Deployments.Live)), s.Deployments.Max)},
-						{"Lifetime", fmt.Sprintf("%s by default, up to %s", domain.FormatDuration(time.Duration(s.Deployments.DefaultTTL)*time.Second), domain.FormatDuration(time.Duration(s.Deployments.MaxTTL)*time.Second))},
+						{"Deployments", fmt.Sprintf("%s of %d", st.Bold(fmt.Sprint(limits.Live)), limits.Max)},
+						{"Lifetime", fmt.Sprintf("%s by default, up to %s", domain.FormatDuration(time.Duration(limits.DefaultTTL)*time.Second), domain.FormatDuration(time.Duration(limits.MaxTTL)*time.Second))},
 						{"GitHub", github},
 						{"Token", tokenSummary(s.Token, a.out)},
 					},
 				}
-				if !st.enabled {
-					p.lines = nil
-					p.fields = append([][2]string{{"Server", c.BaseURL()}}, p.fields...)
+				if !st.Enabled {
+					card.Lines = nil
+					card.Fields = append([][2]string{{"Server", c.BaseURL()}}, card.Fields...)
 				}
 				if s.Version != version.Version {
-					p.notes = []string{"The CLI and server versions differ. Upgrade the older one with: " + st.command("deployer upgrade")}
+					card.Notes = []string{"The CLI and server versions differ. Upgrade the older one with: " + st.Signal("deployer upgrade")}
 				}
-				a.out.details(p)
+				a.out.details(card)
 			})
 		},
 	}
+}
+
+// logo is the emblem for the side of a card about Deployer itself.
+func (a *app) logo(st termui.Style) []string {
+	return termui.Emblem{Rows: cardEmblem, Logo: true, Drawn: 1, Pop: 1}.Lines(st, a.env.Now())
 }
 
 func tokenSummary(t domain.Token, p *printer) string {

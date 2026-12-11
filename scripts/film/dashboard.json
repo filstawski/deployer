@@ -1,0 +1,23 @@
+{
+  "command": [
+    "go",
+    "run",
+    "./internal/testenv/demo",
+    "deployer"
+  ],
+  "columns": 100,
+  "rows": 30,
+  "keys": [
+    [
+      {
+        "after": "q quit",
+        "wait": 1500
+      },
+      "down"
+    ],
+    [
+      1500,
+      "q"
+    ]
+  ]
+}

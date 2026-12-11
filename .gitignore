@@ -1,6 +1,8 @@
 /bin/
 /dist/
 /.deployer/
+/scripts/film/node_modules/
+/scripts/film/out/
 coverage.out
 .DS_Store
 *.exe

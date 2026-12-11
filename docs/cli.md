@@ -17,7 +17,28 @@ with examples. This page describes the concepts that span commands.
 
 ## Interactive use
 
-At a terminal, the CLI asks for what you leave out instead of failing:
+Run `deployer` on its own to see all your previews and work with them:
+
+![The dashboard: previews as branches of the server, with the selected one in detail](images/cli-dashboard.png)
+
+| Key | Does |
+| --- | --- |
+| `↑` `↓` | Choose a preview |
+| `enter` or `o` | Open it in the browser |
+| `u` | Update it to the latest commit of its branch |
+| `s` | Stop it, or start it again |
+| `e` | Extend its lifetime |
+| `l` | Show more of its output, or of its build |
+| `c` | Copy its address |
+| `x` | Destroy it, after asking |
+| `n` | Deploy a new preview |
+| `/` | Find a preview by name, branch, or project |
+| `q` | Quit |
+
+The dashboard follows what happens on the server, whoever does it. Before you are
+connected to a server, `deployer` asks you to log in instead.
+
+At a terminal, the other commands ask for what you leave out instead of failing:
 
 | Command | Asks for |
 | --- | --- |
@@ -29,13 +50,24 @@ At a terminal, the CLI asks for what you leave out instead of failing:
 | `deployer init` | The port and health check path, pre-filled from the Dockerfile. |
 
 Flags answer questions in advance, so `deployer deploy --ref main` only asks
-for the name and lifetime, and `deployer deploy -y` asks nothing. Without a
-terminal, in scripts, CI, and with `--json`, the CLI never prompts; it uses
-defaults or reports what is missing, as described below.
+for the name and lifetime, and `deployer deploy -y` asks nothing. In a form,
+`shift+tab` goes back and `esc` cancels.
 
-Output is styled at a terminal: results appear in panels, and states, URLs,
-and errors are colored. Piped or redirected output is plain text. Set
-`NO_COLOR=1` to turn colors off.
+While a build runs, `l` shows more or less of its output, `o` opens the preview's
+progress page, and `d` leaves it running and gives you the shell back. Ctrl+C
+also stops waiting without stopping the build, and exits with
+[code 4](#output-exit-codes-and-scripting). Come back to either with the command
+that is shown, `deployer operation wait ID`.
+
+Without a terminal, in scripts, CI, and with `--json`, the CLI never prompts; it
+uses defaults or reports what is missing, as described below. Piped or redirected
+output is plain text, and progress is one line per step.
+
+| Variable | Effect |
+| --- | --- |
+| `NO_COLOR=1` | No colors |
+| `DEPLOYER_THEME` | `dark` or `light` if the colors don't suit your background, `ansi` for your terminal's own 16 colors. Without it, the CLI asks the terminal. |
+| `DEPLOYER_MOTION=off` | Nothing moves |
 
 ## Connecting
 

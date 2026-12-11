@@ -12,6 +12,7 @@ import (
 
 	"github.com/filstawski/deployer/internal/config"
 	"github.com/filstawski/deployer/internal/domain"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/spf13/cobra"
 )
 
@@ -57,12 +58,12 @@ func (a *app) projectCommand() *cobra.Command {
 			}
 			return a.out.result(list, func() {
 				if len(list) == 0 {
-					a.out.line("No projects. Run %s inside a repository to register it.", a.out.st.command("deployer deploy"))
+					a.out.line("No projects. Run %s inside a repository to register it.", a.out.st.Signal("deployer deploy"))
 					return
 				}
 				rows := make([][]string, len(list))
 				for i, p := range list {
-					rows[i] = []string{a.out.st.bold(p.Name), a.out.st.muted(p.ID), p.Repository}
+					rows[i] = []string{a.out.st.Bold(p.Name), a.out.st.Quiet(p.ID), p.Repository}
 				}
 				a.out.table([]string{"NAME", "ID", "REPOSITORY"}, rows)
 			})
@@ -84,6 +85,12 @@ func (a *app) projectCommand() *cobra.Command {
 				return err
 			}
 			return a.out.result(p, func() {
+				if st := a.out.st; st.Enabled {
+					a.out.details(termui.Card{Title: st.Bold(p.Name), Fields: [][2]string{
+						{"Repository", st.URL(p.Repository)}, {"Created", ago(p.CreatedAt, a.env.Now())}, {"ID", st.Quiet(p.ID)},
+					}})
+					return
+				}
 				a.out.fields([][2]string{{"Name", p.Name}, {"ID", p.ID}, {"Repository", p.Repository}, {"Created", a.out.when(&p.CreatedAt)}})
 			})
 		},
@@ -103,10 +110,12 @@ func (a *app) projectCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if op, err = a.waitOperation(cmd.Context(), c, op.ID, 2*time.Minute); err != nil {
-				return err
+			waiting, w := a.startWork(cmd.Context(), termui.WorkOptions{}, false)
+			if op, err = a.waitOperation(waiting, c, op.ID, 2*time.Minute, w); err != nil {
+				return a.failWork(w, "The server can't read "+args[0], err, "")
 			}
-			return a.out.result(op, func() { a.out.success("The server can read %s", args[0]) })
+			done := "The server can read " + args[0]
+			return a.succeed(w, op, termui.Outcome{Dot: termui.Running, Text: done}, func() { a.out.success("%s", done) })
 		},
 	}
 
@@ -186,7 +195,7 @@ Dockerfile's EXPOSE instruction unless --port is given.`,
 				st := a.out.st
 				a.out.success("Created %s (port %d, health check %s)", config.RecipeFile, port, health)
 				a.out.line("\nNext:\n  1. Make sure the app listens on %s and answers %s\n  2. Commit and push %s\n  3. Run %s",
-					st.bold(fmt.Sprintf("0.0.0.0:%d", port)), st.bold(health), st.bold(config.RecipeFile), st.command("deployer deploy"))
+					st.Bold(fmt.Sprintf("0.0.0.0:%d", port)), st.Bold(health), st.Bold(config.RecipeFile), st.Signal("deployer deploy"))
 			})
 		},
 	}
@@ -199,13 +208,13 @@ Dockerfile's EXPOSE instruction unless --port is given.`,
 // askRecipe asks for the port and health check path that flags did not set,
 // suggesting what was found in the Dockerfile.
 func (a *app) askRecipe(cmd *cobra.Command, port *int, health *string) error {
-	var fields []Field
+	var fields []termui.Field
 	portText := ""
 	if !cmd.Flags().Changed("port") {
 		if *port != 0 {
 			portText = strconv.Itoa(*port)
 		}
-		fields = append(fields, Field{
+		fields = append(fields, termui.Field{
 			Title: "Port", Description: "The port your app listens on inside the container", Value: &portText,
 			Validate: func(v string) error {
 				if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 65535 {
@@ -216,7 +225,7 @@ func (a *app) askRecipe(cmd *cobra.Command, port *int, health *string) error {
 		})
 	}
 	if !cmd.Flags().Changed("health") {
-		fields = append(fields, Field{
+		fields = append(fields, termui.Field{
 			Title: "Health check", Description: "A path that answers once the app is ready; / works for static sites", Value: health,
 			Validate: func(v string) error {
 				if !strings.HasPrefix(v, "/") {
@@ -229,7 +238,7 @@ func (a *app) askRecipe(cmd *cobra.Command, port *int, health *string) error {
 	if len(fields) == 0 {
 		return nil
 	}
-	if err := a.ask(fields...); err != nil {
+	if err := a.ask(cmd.Context(), fields...); err != nil {
 		return err
 	}
 	if portText != "" {

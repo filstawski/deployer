@@ -10,10 +10,12 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/filstawski/deployer/internal/client"
 	"github.com/filstawski/deployer/internal/domain"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +41,11 @@ type app struct {
 	out         *printer
 	// stderr carries progress, warnings, and errors; errs styles them.
 	stderr io.Writer
-	errs   styles
+	errs   termui.Style
+	// session is set once the rail of an interactive session has begun.
+	session bool
+	// shown is an error that is already on screen.
+	shown error
 }
 
 // Run executes the CLI and returns its exit code.
@@ -49,7 +55,7 @@ func Run(ctx context.Context, env Env, args []string) int {
 	// NO_COLOR is set.
 	stdout := colorprofile.NewWriter(env.Stdout, env.Environ)
 	a.stderr = colorprofile.NewWriter(env.Stderr, env.Environ)
-	a.out = &printer{w: stdout, now: env.Now}
+	a.out = &printer{w: stdout, raw: stdout, now: env.Now}
 	defer func() {
 		for _, fn := range a.cleanup {
 			fn()
@@ -71,7 +77,7 @@ func Run(ctx context.Context, env Env, args []string) int {
 	if _, ok := domain.AsError(err); !ok && strings.HasPrefix(err.Error(), "unknown command") {
 		err = usage("%s", strings.TrimSpace(err.Error())).WithHint("see: deployer --help")
 	}
-	return a.fail(err)
+	return a.report(err)
 }
 
 // group returns a command that only holds subcommands. Run bare, it shows its
@@ -108,12 +114,8 @@ Working with an AI agent? deployer skill prints a guide written for it.`,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		CompletionOptions: cobra.CompletionOptions{HiddenDefaultCmd: true},
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
-			a.out.json = a.json
-			a.out.width = a.env.Width
-			a.out.st = styles{enabled: a.env.Terminal && !a.json, links: a.env.supportsLinks()}
-			a.errs = styles{enabled: a.env.Interactive && !a.json}
-		},
+		PersistentPreRun:  func(*cobra.Command, []string) { a.prepareOutput() },
+		RunE:              func(cmd *cobra.Command, _ []string) error { return a.home(cmd) },
 	}
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print machine-readable JSON to stdout")
 	root.PersistentFlags().BoolVarP(&a.quiet, "quiet", "q", false, "do not print progress to stderr")
@@ -140,29 +142,49 @@ Working with an AI agent? deployer skill prints a guide written for it.`,
 	add("access", a.loginCommand(), a.logoutCommand(), a.contextCommand(), a.statusCommand(), a.tokenCommand(), a.pairCommand(), a.githubCommand())
 	add("server", a.serverCommand())
 	root.AddCommand(a.skillCommand(), a.upgradeCommand(), a.versionCommand())
+	a.styleHelp(root)
 	return root
 }
 
-// fail reports err and returns its exit code. In JSON mode the error is
-// written to stdout as {"error": {...}} so that callers parse one stream.
-func (a *app) fail(err error) int {
-	e, ok := domain.AsError(err)
-	if !ok {
-		if errors.Is(err, context.Canceled) {
-			e = domain.Errorf(domain.CodeClient, "interrupted")
-		} else {
-			e = &domain.Error{Code: domain.CodeClient, Message: err.Error()}
-		}
+// prepareOutput chooses how output looks, once the flags are known.
+func (a *app) prepareOutput() {
+	a.out.json = a.json
+	a.out.width = a.env.Width
+	var theme termui.Theme
+	if a.env.DetectTheme != nil && a.env.Terminal && a.env.Interactive && !a.json {
+		theme = a.env.DetectTheme()
 	}
+	a.out.st = termui.Style{Enabled: a.env.Terminal && !a.json, Links: a.env.supportsLinks(), Theme: theme}
+	a.errs = termui.Style{Enabled: a.env.Interactive && !a.json, Links: a.env.supportsLinks(), Theme: theme}
+	if a.out.st.Enabled {
+		a.out.w = &page{w: a.out.raw, open: &a.session}
+		a.out.width = max(a.out.width-2*margin, 0)
+	}
+}
+
+// asError returns err as the error that people and programs see.
+func asError(err error) *domain.Error {
+	if e, ok := domain.AsError(err); ok {
+		return e
+	}
+	if errors.Is(err, context.Canceled) {
+		return domain.Errorf(domain.CodeClient, "interrupted")
+	}
+	return &domain.Error{Code: domain.CodeClient, Message: err.Error()}
+}
+
+// report prints err, unless it is on screen already, and returns its exit
+// code. In JSON mode the error is written to stdout as {"error": {...}} so
+// that callers parse one stream.
+func (a *app) report(err error) int {
+	e := asError(err)
 	switch {
 	case a.json:
 		printJSON(a.out.w, map[string]any{"error": e})
-	case a.errs.enabled:
-		p := panel{title: a.errs.bad("✗ ") + "Error", accent: colorBad, lines: []string{e.Message}}
-		if e.Hint != "" {
-			p.notes = []string{a.errs.muted("Hint: ") + e.Hint}
-		}
-		fmt.Fprintln(a.stderr, p.render(a.errs, a.env.Width))
+	case a.shown != nil && errors.Is(err, a.shown):
+	case a.errs.Enabled:
+		card := failure(a.errs, "Error", e).Render(a.errs, min(max(a.env.Width-2*margin, 0), cardWidth))
+		fmt.Fprintln(&page{w: a.stderr, open: &a.session}, strings.Join(card, "\n"))
 	default:
 		fmt.Fprintf(a.stderr, "Error: %s\n", e.Message)
 		if e.Hint != "" {
@@ -203,12 +225,68 @@ func (a *app) progress(format string, args ...any) {
 
 // warn prints a warning to stderr unless output is quiet.
 func (a *app) warn(format string, args ...any) {
-	a.progress("%s %s", a.errs.warn("▲ Warning:"), fmt.Sprintf(format, args...))
+	if !a.env.Animate {
+		a.progress("%s %s", a.errs.Warn("▲ Warning:"), fmt.Sprintf(format, args...))
+		return
+	}
+	a.beginSession()
+	a.node(a.errs.Warn("▲"), fmt.Sprintf(format, args...))
 }
 
 // done prints a completed step to stderr unless output is quiet.
 func (a *app) done(format string, args ...any) {
-	a.progress("%s %s", a.errs.ok("✓"), fmt.Sprintf(format, args...))
+	if !a.env.Animate {
+		a.progress("%s %s", a.errs.Good("✓"), fmt.Sprintf(format, args...))
+		return
+	}
+	a.beginSession()
+	a.node(a.errs.Dot(termui.Done, time.Time{}), fmt.Sprintf(format, args...))
+}
+
+// terminal is the person's terminal, for forms and live views.
+func (a *app) terminal() termui.Terminal {
+	return termui.Terminal{In: a.env.Stdin, Out: a.env.Stderr, Environ: a.env.Environ, Style: a.errs, Still: a.env.Still}
+}
+
+// beginSession sets a session on a rail apart from the shell's prompt above.
+func (a *app) beginSession() {
+	if !a.session && a.env.Animate {
+		a.progress("")
+	}
+	a.session = true
+}
+
+// node prints one step of a session's rail.
+func (a *app) node(dot, text string) {
+	a.rail(func(r *termui.Rail, width int) {
+		lines := termui.Wrap(text, max(width-1-r.Indent(), 8))
+		r.Node(dot, lines[0])
+		for _, line := range lines[1:] {
+			r.Text(line)
+		}
+	})
+}
+
+// rail prints what draw adds to a session's rail.
+func (a *app) rail(draw func(r *termui.Rail, width int)) {
+	width := a.env.Width
+	if width <= 0 {
+		width = 80
+	}
+	r := termui.NewRail(a.errs, false)
+	draw(r, width)
+	a.progress("%s", strings.Join(r.Lines(), "\n"))
+}
+
+// fact prints something a session is about, such as the branch, as if it had
+// been answered in a form. Without a live terminal, the progress line says it.
+func (a *app) fact(label, value string) {
+	if a.env.Animate && !a.json {
+		a.beginSession()
+		a.rail(func(r *termui.Rail, width int) {
+			r.Fact(a.errs.Dot(termui.Done, time.Time{}), label, value, 0, width)
+		})
+	}
 }
 
 // openBrowser opens a web page. Other addresses, such as local files, would

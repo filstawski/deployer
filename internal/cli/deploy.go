@@ -12,6 +12,7 @@ import (
 
 	"github.com/filstawski/deployer/internal/client"
 	"github.com/filstawski/deployer/internal/domain"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/spf13/cobra"
 )
 
@@ -90,6 +91,9 @@ app passes its health check. Its lifetime starts at that point.`,
 			case req.Ref == "":
 				req.Ref = repo.Branch
 			}
+			if !interactive {
+				a.fact("Branch", a.errs.Bold(req.Ref))
+			}
 			a.warnLocalChanges(repo, req.Ref)
 			if key == "" {
 				key = "deploy-" + domain.RandomString(16)
@@ -98,46 +102,35 @@ app passes its health check. Its lifetime starts at that point.`,
 			if err != nil {
 				return err
 			}
-			d := resp.Deployment
-			st := a.out.st
 			if detach {
-				return a.out.result(resp, func() {
-					if !st.enabled {
-						a.out.line("Queued %s for %s", d.Name, d.Ref)
-						a.out.fields([][2]string{{"  URL", d.URL}, {"  Deployment", d.ID}, {"  Operation", resp.Operation.ID}})
-						a.out.line("\nFollow progress with: deployer operation wait %s", resp.Operation.ID)
-						return
-					}
-					a.out.details(panel{
-						title: "Queued " + d.Name, accent: colorBusy,
-						lines:  []string{st.url(d.URL) + st.muted("  shows progress until it's ready")},
-						fields: [][2]string{{"Ref", d.Ref}, {"Deployment", st.muted(d.ID)}, {"Operation", st.muted(resp.Operation.ID)}},
-						notes:  []string{"Follow it with: " + st.command("deployer operation wait "+resp.Operation.ID)},
-					})
-				})
+				return a.out.result(resp, func() { a.printQueued(resp) })
 			}
-			es := a.errs
-			a.progress("Deploying %s as %s → %s", es.bold(d.Ref), es.bold(d.Name), es.url(d.URL))
-			d, err = a.waitDeployment(ctx, c, resp.Operation, timeout, follow)
+			d := resp.Deployment
+			if a.env.Animate {
+				a.fact("Address", a.errs.URL(d.URL))
+			} else {
+				a.progress("Deploying %s as %s → %s", a.errs.Bold(d.Ref), a.errs.Bold(d.Name), a.errs.URL(d.URL))
+			}
+			waiting, w := a.startWork(ctx, buildWork, follow)
+			d, err = a.waitDeployment(waiting, c, resp.Operation, timeout, w, follow)
+			if errors.Is(err, errDetached) {
+				return a.leave(w, resp.Operation)
+			}
 			if err != nil {
-				return err
+				return a.failWork(w, resp.Deployment.Name+" failed", err, a.afterFix(resp.Deployment))
 			}
 			resp.Deployment = d
 			resp.Operation, _ = c.Operation(ctx, resp.Operation.ID)
-			return a.out.result(resp, func() {
-				if !st.enabled {
+			card, emblem := a.liveCard(a.out.st, d, d.Name+" is live")
+			next := "After you push, run " + a.errs.Signal("deployer update")
+			return a.succeed(w, resp, termui.Outcome{Card: &card, Emblem: &emblem, Next: next}, func() {
+				if !a.out.st.Enabled {
 					a.out.success("%s is live at %s", d.Name, d.URL)
 					a.out.fields([][2]string{{"  Ref", refAt(d)}, {"  Expires", a.out.when(d.ExpiresAt)}})
 					return
 				}
-				a.out.details(panel{
-					title: st.ok("✓ ") + d.Name + " is live", accent: colorOK,
-					lines: []string{st.url(d.URL)},
-					fields: [][2]string{
-						{"Ref", styledRef(st, d)}, {"Project", d.Project},
-						{"Expires", st.bold(a.out.when(d.ExpiresAt))},
-					},
-				})
+				card.Side = emblem.Lines(a.out.st, a.env.Now())
+				a.out.details(card)
 			})
 		},
 	}
@@ -153,6 +146,51 @@ app passes its health check. Its lifetime starts at that point.`,
 	cmd.RegisterFlagCompletionFunc("ref", a.completeBranches)
 	cmd.RegisterFlagCompletionFunc("ttl", completeFixed("1h", "4h", "1d", "3d", "7d", "30d"))
 	return cmd
+}
+
+// buildWork is how a build is shown while it runs.
+var buildWork = termui.WorkOptions{Branch: true, Keys: []termui.Key{termui.LogKey, openKey, detachKey}}
+
+// liveCard shows a running deployment, with its emblem to put at the side.
+func (a *app) liveCard(st termui.Style, d domain.Deployment, title string) (termui.Card, termui.Emblem) {
+	now := a.env.Now()
+	return termui.Card{
+		Dot: st.Dot(dotFor(d, now), now), Title: st.Bold(title),
+		Lines:  []string{st.URL(d.URL)},
+		Meter:  a.lifeMeter(st, d),
+		Fields: [][2]string{{"Branch", styledRef(st, d)}},
+	}, emblemFor(d, now, cardEmblem)
+}
+
+// afterFix is how to go on after a failed build.
+func (a *app) afterFix(d domain.Deployment) string {
+	return "Once a fix is pushed, run " + a.errs.Signal("deployer update "+d.Name)
+}
+
+// leave ends the wait for an operation that goes on without the CLI.
+func (a *app) leave(w *work, op domain.Operation) error {
+	w.finish(termui.Outcome{
+		Dot: termui.Waiting, Text: "Still running on the server",
+		Next: "Come back to it with " + a.errs.Signal("deployer operation wait "+op.ID),
+	})
+	return nil
+}
+
+// printQueued reports a deployment that nobody waits for.
+func (a *app) printQueued(resp domain.CreateDeploymentResponse) {
+	d, st := resp.Deployment, a.out.st
+	if !st.Enabled {
+		a.out.line("Queued %s for %s", d.Name, d.Ref)
+		a.out.fields([][2]string{{"  URL", d.URL}, {"  Deployment", d.ID}, {"  Operation", resp.Operation.ID}})
+		a.out.line("\nFollow progress with: deployer operation wait %s", resp.Operation.ID)
+		return
+	}
+	a.out.details(termui.Card{
+		Dot: st.Dot(termui.Busy, a.env.Now()), Title: st.Bold(d.Name) + " is queued",
+		Lines:  []string{st.URL(d.URL), st.Quiet("Shows progress until the app is ready.")},
+		Fields: [][2]string{{"Branch", d.Ref}},
+		Notes:  []string{st.Quiet("Follow it with: ") + st.Signal("deployer operation wait "+resp.Operation.ID)},
+	})
 }
 
 // resolveProject fills in the project: from the repository's origin remote,
@@ -175,12 +213,12 @@ func (a *app) resolveProject(ctx context.Context, c *client.Client, req *domain.
 	if len(projects) == 0 {
 		return usage("no projects are registered yet").WithHint("run deployer deploy inside a clone of the repository")
 	}
-	options := make([]Option, len(projects))
+	options := make([]termui.Option, len(projects))
 	for n, p := range projects {
-		options[n] = Option{Label: fmt.Sprintf("%-24s %s", p.Name, p.Repository), Value: p.Name}
+		options[n] = termui.Option{Label: p.Name, Detail: p.Repository, Value: p.Name}
 	}
 	req.Project = projects[0].Name
-	return a.ask(Field{Title: "Project", Options: options, Value: &req.Project})
+	return a.ask(ctx, termui.Field{Title: "Project", Options: options, Value: &req.Project})
 }
 
 // deployForm asks for the branch, name, and lifetime that flags did not set,
@@ -206,10 +244,11 @@ func (a *app) deployForm(ctx context.Context, c *client.Client, req *domain.Crea
 	for _, d := range deployments {
 		taken[d.Name] = true
 	}
-	es := a.errs
-	a.progress("%s  %s  %s", es.muted(fmt.Sprintf("%-*s", summaryWidth, "Project")), es.bold(project.Name), es.muted(project.Repository))
+	if repo != nil {
+		a.fact("Project", a.errs.Bold(project.Name)+"   "+a.errs.Quiet(strings.TrimPrefix(project.Repository, "https://")))
+	}
 
-	var fields []Field
+	var fields []termui.Field
 	branch := req.Ref
 	if branch == "" {
 		branch = "main"
@@ -217,19 +256,18 @@ func (a *app) deployForm(ctx context.Context, c *client.Client, req *domain.Crea
 			branch = repo.Branch
 		}
 		if repo != nil {
-			fields = append(fields, Field{Title: "Branch", Description: "Pushed branches, most recent first", Options: branchOptions(ctx, repo), Value: &branch})
+			fields = append(fields, termui.Field{Title: "Branch", Description: "Pushed branches, most recent first", Options: branchOptions(ctx, repo), Value: &branch})
 		} else {
-			fields = append(fields, Field{Title: "Branch", Description: "A branch or full commit SHA on the Git host", Value: &branch, Validate: validateWith(domain.ValidateRef)})
+			fields = append(fields, termui.Field{Title: "Branch", Description: "A branch or full commit SHA on the Git host", Value: &branch, Validate: validateWith(domain.ValidateRef)})
 		}
 	}
 	name := req.Name
 	if name == "" {
-		fields = append(fields, Field{
-			Title:       "Name",
-			Description: "The preview's address: " + strings.ReplaceAll(status.PreviewURL, "{name}", "NAME"),
-			Value:       &name,
-			Suggest:     func() string { return suggestName(project.Name, branch, taken) },
-			SuggestFrom: &branch,
+		fields = append(fields, termui.Field{
+			Title:   "Name",
+			Value:   &name,
+			Note:    func(v string) string { return strings.ReplaceAll(status.PreviewURL, "{name}", v) },
+			Suggest: func() string { return suggestName(project.Name, branch, taken) },
 			Validate: func(v string) error {
 				if taken[v] {
 					return fmt.Errorf("a live deployment is already named %s", v)
@@ -240,11 +278,14 @@ func (a *app) deployForm(ctx context.Context, c *client.Client, req *domain.Crea
 	}
 	lifetime := ""
 	if req.TTLSeconds == 0 {
-		var options []Option
+		var options []termui.Option
 		options, lifetime = lifetimeOptions(status.Deployments)
-		fields = append(fields, Field{Title: "Lifetime", Description: "How long it stays up once it's ready", Options: options, Value: &lifetime})
+		fields = append(fields, termui.Field{
+			Title: "Lifetime", Description: "How long it stays up once it's ready", Options: options, Scale: true, Value: &lifetime,
+			Note: func(v string) string { return "Until about " + moment(a.env.Now().Add(seconds(v)), a.env.Now()) },
+		})
 	}
-	if err := a.ask(fields...); err != nil {
+	if err := a.ask(ctx, fields...); err != nil {
 		return err
 	}
 	req.Ref, req.Name = branch, name
@@ -266,17 +307,13 @@ func validateWith(validate func(string) error) func(string) error {
 
 // branchOptions lists the repository's pushed branches, most recently
 // changed first, with the current branch at the top.
-func branchOptions(ctx context.Context, repo *localRepo) []Option {
-	var options []Option
+func branchOptions(ctx context.Context, repo *localRepo) []termui.Option {
+	var options []termui.Option
 	seen := map[string]bool{}
 	add := func(branch, note string) {
 		if branch != "" && !seen[branch] && len(options) < 40 {
 			seen[branch] = true
-			label := branch
-			if note != "" {
-				label += "  (" + note + ")"
-			}
-			options = append(options, Option{Label: label, Value: branch})
+			options = append(options, termui.Option{Label: branch, Detail: note, Value: branch})
 		}
 	}
 	remote := repo.remoteBranches(ctx)
@@ -320,7 +357,7 @@ func suggestName(project, branch string, taken map[string]bool) string {
 
 // lifetimeOptions offers lifetimes up to the server's maximum, marking the
 // default and the maximum, and returns the default's value.
-func lifetimeOptions(s domain.DeploymentsStatus) ([]Option, string) {
+func lifetimeOptions(s domain.DeploymentsStatus) ([]termui.Option, string) {
 	def := time.Duration(s.DefaultTTL) * time.Second
 	limit := time.Duration(s.MaxTTL) * time.Second
 	marks := map[time.Duration]string{limit: "maximum", def: "default"}

@@ -29,6 +29,22 @@ progress pages, routing, isolation and limits, logs, stop and start, extend,
 destroy, and a controller restart. Only Git fetching is replaced by a fixture.
 It removes everything it created, and takes about a minute on the first run.
 
+## Try the CLI
+
+```sh
+make demo
+```
+
+This opens a shell in a sample repository, connected to a server with a few
+previews. The server is the one the tests use, so it needs no Docker and builds
+nothing: the logs are scripted, and everything is gone once you leave the shell.
+Try `deployer`, `deployer deploy`, and `deployer destroy`. The branch decides what
+happens: `broken/api` fails to build, `unhealthy/search` never answers its health
+check, and `slow/images` takes a while.
+
+[terminal-ui.md](terminal-ui.md) is the guide for how the CLI looks and moves, and
+how to check a change to it.
+
 ## Run a local server
 
 ```sh

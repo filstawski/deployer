@@ -60,7 +60,7 @@ To install it as a skill for Claude Code, Codex, Cursor, and other agents:
 					return err
 				}
 				res := map[string]string{"topic": t.name, "content": string(data)}
-				return a.out.result(res, func() { fmt.Fprint(a.out.w, res["content"]) })
+				return a.out.result(res, func() { fmt.Fprint(a.out.raw, res["content"]) })
 			}
 			return usage("unknown topic %q", topic).WithHint("choose one of: %s", strings.Join(skillTopicNames(), ", "))
 		},

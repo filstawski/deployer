@@ -99,11 +99,11 @@ The server's API must be reachable at --public-url over HTTPS for the callback.`
 				a.out.line("")
 				rows := make([][]string, len(s.Installations))
 				for i, in := range s.Installations {
-					state := a.out.st.ok("active")
+					state := a.out.st.Good("active")
 					if in.Suspended {
-						state = a.out.st.warn("suspended")
+						state = a.out.st.Warn("suspended")
 					}
-					rows[i] = []string{a.out.st.bold(in.Account), strings.ReplaceAll(in.Selection, "_", " "), state}
+					rows[i] = []string{a.out.st.Bold(in.Account), strings.ReplaceAll(in.Selection, "_", " "), state}
 				}
 				a.out.table([]string{"ACCOUNT", "REPOSITORIES", "STATE"}, rows)
 			})

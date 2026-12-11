@@ -38,6 +38,7 @@ internal/gateway              Preview routing, status pages, control API and cli
 internal/git, internal/github Source fetching and the GitHub App
 internal/api, internal/client HTTP API server and typed client
 internal/cli                  The deployer command
+internal/termui               Its terminal components: forms, progress, cards, the emblem
 internal/install              Server install, upgrade, and uninstall
 internal/daemon               Wires the controller and gateway processes together
 internal/fakes, testenv       Test doubles and an in-process server for tests

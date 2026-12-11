@@ -75,14 +75,17 @@ another one.`,
 				st := a.out.st
 				a.out.success("Created token %s (%s)", created.Token.Name, created.Token.ID)
 				a.out.line("")
-				for _, line := range qrLines(code, st.enabled) {
-					a.out.line("  %s", st.paint(line, lipgloss.NewStyle().Foreground(lipgloss.Black).Background(lipgloss.BrightWhite)))
+				for _, line := range qrLines(code, st.Enabled) {
+					if st.Enabled {
+						line = lipgloss.NewStyle().Foreground(lipgloss.Black).Background(lipgloss.BrightWhite).Render(line)
+					}
+					a.out.line("  %s", line)
 				}
 				a.out.line("")
 				a.out.line("Scan it in the Deployer app. Or enter it by hand:")
 				a.out.line("  Address  %s", p.Server)
 				a.out.line("  Token    %s", created.Secret)
-				a.out.line("The secret is shown once. Revoke it with: %s", st.command("deployer token revoke "+created.Token.ID))
+				a.out.line("The secret is shown once. Revoke it with: %s", st.Signal("deployer token revoke "+created.Token.ID))
 			})
 		},
 	}

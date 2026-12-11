@@ -1,0 +1,36 @@
+{
+  "command": [
+    "go",
+    "run",
+    "./internal/testenv/demo",
+    "deployer",
+    "deploy"
+  ],
+  "columns": 92,
+  "rows": 30,
+  "keys": [
+    [
+      {
+        "after": "enter accept",
+        "wait": 900
+      },
+      "enter"
+    ],
+    [
+      900,
+      "enter"
+    ],
+    [
+      900,
+      "right"
+    ],
+    [
+      600,
+      "right"
+    ],
+    [
+      700,
+      "enter"
+    ]
+  ]
+}

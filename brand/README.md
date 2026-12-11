@@ -11,9 +11,9 @@ The emblem is a D with a Git branch cut into it. Main stands inside the letter,
 your branch leaves it, and the dot at its end is the preview. The line that goes
 with it says what Deployer does: **A branch, a URL, an end date.**
 
-The README, the pages in [`internal/webui`](../internal/webui), and the
-[Android app](../docs/android.md) use this brand today. The CLI still has its
-earlier look.
+The README, the pages in [`internal/webui`](../internal/webui), the
+[Android app](../docs/android.md), and the [CLI](../docs/terminal-ui.md) use this
+brand.
 
 ## Pick a file
 
@@ -119,8 +119,11 @@ marks the next useful step on a screen: the dot of its filled button.
 surfaces and lines. Its text and state colors keep a contrast of at least 4.5:1 on
 its page and card backgrounds.
 
-Terminals are the exception. The CLI uses the reader's own 16 ANSI colors: cyan
-for Signal, green, yellow, and red for the states.
+Terminals are the exception, because readers choose their own background. The CLI
+asks for it and shifts these colors until they are readable there. Where it gets
+no answer, it uses the reader's own 16 colors: cyan for Signal, green, yellow, and
+red for the states. Building is Signal there, not Time, so that amber always means
+that little time is left.
 
 ## Type
 
@@ -147,8 +150,16 @@ for Signal, green, yellow, and red for the states.
 
 ## In a terminal
 
-The emblem is three lines of text. The dot at the top right is the preview and
-takes the color of its state:
+A session in the CLI draws the emblem's idea: what you decide are commits on main,
+the build is a branch, and the dot at its end is the preview.
+[docs/terminal-ui.md](../docs/terminal-ui.md) has the rules and components.
+
+The CLI draws the emblem itself, from the outline in
+[`emblem-small.svg`](emblem/emblem-small.svg), with two pixels per character and
+the preview's state as its dot. It needs 6 lines, and a terminal with all colors.
+
+Where that isn't possible, such as in plain text, the emblem is three lines. The
+dot at the top right is the preview and takes the color of its state:
 
 ```text
 ●  ●

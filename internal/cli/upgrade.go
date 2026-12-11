@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/filstawski/deployer/internal/domain"
 	"github.com/filstawski/deployer/internal/release"
+	"github.com/filstawski/deployer/internal/termui"
 	"github.com/filstawski/deployer/internal/version"
 	"github.com/spf13/cobra"
 )
@@ -90,21 +92,38 @@ func (a *app) upgradeClient(ctx context.Context, rel *release.Client, current, t
 	if exe == "" {
 		return domain.Errorf(domain.CodeClient, "cannot find this executable")
 	}
-	a.progress("Downloading deployer %s for %s/%s", target, runtime.GOOS, runtime.GOARCH)
-	err := rel.Download(ctx, target, map[string]string{release.Asset("deployer", target, runtime.GOOS, runtime.GOARCH): exe})
+	w, err := a.download(ctx, rel, target, runtime.GOOS, map[string]string{release.Asset("deployer", target, runtime.GOOS, runtime.GOARCH): exe})
 	if errors.Is(err, fs.ErrPermission) {
 		e := domain.Errorf(domain.CodeClient, "cannot replace %s: permission denied", exe)
+		advice := "run it with sudo, or reinstall with the installer into a directory you own"
 		if runtime.GOOS == "windows" {
-			return e.WithHint("run it in a terminal opened as administrator, or reinstall with install.ps1, which installs into a folder you own")
+			advice = "run it in a terminal opened as administrator, or reinstall with install.ps1, which installs into a folder you own"
 		}
-		return e.WithHint("run it with sudo, or reinstall with the installer into a directory you own")
+		return a.failWork(w, "The upgrade failed", e.WithHint("%s", advice), "")
 	}
 	if err != nil {
-		return domain.Errorf(domain.CodeUnavailable, "%v", err)
+		return a.failWork(w, "The upgrade failed", domain.Errorf(domain.CodeUnavailable, "%v", err), "")
 	}
-	return a.out.result(map[string]string{"previous": current, "version": target, "path": exe}, func() {
-		a.out.success("Upgraded deployer from %s to %s", current, target)
-	})
+	done := fmt.Sprintf("Upgraded deployer from %s to %s", current, target)
+	return a.succeed(w, map[string]string{"previous": current, "version": target, "path": exe},
+		termui.Outcome{Dot: termui.Running, Text: done}, func() { a.out.success("%s", done) })
+}
+
+// download fetches assets of a release and shows how far it has come.
+func (a *app) download(ctx context.Context, rel *release.Client, target, goos string, assets map[string]string) (*work, error) {
+	ctx, w := a.startWork(ctx, termui.WorkOptions{}, false)
+	if w.live == nil {
+		a.progress("Downloading deployer %s for %s/%s", target, goos, runtime.GOARCH)
+	} else {
+		w.name("Downloading deployer " + target)
+		rel.Progress = func(_ string, done, total int64) {
+			const mb = 1 << 20
+			if total > 0 {
+				w.live.Detail(fmt.Sprintf("%.1f of %.1f MB", float64(done)/mb, float64(total)/mb), float64(done)/float64(total))
+			}
+		}
+	}
+	return w, rel.Download(ctx, target, assets)
 }
 
 // upgradeServer downloads a server release and lets its own deployer run the
@@ -122,14 +141,15 @@ func (a *app) upgradeServer(ctx context.Context, rel *release.Client, target str
 		return err
 	}
 	defer os.RemoveAll(dir)
-	a.progress("Downloading Deployer %s for linux/%s", target, runtime.GOARCH)
 	assets := map[string]string{}
 	for _, bin := range []string{"deployer", "deployerd"} {
 		assets[release.Asset(bin, target, "linux", runtime.GOARCH)] = filepath.Join(dir, bin)
 	}
-	if err := rel.Download(ctx, target, assets); err != nil {
-		return domain.Errorf(domain.CodeUnavailable, "%v", err)
+	w, err := a.download(ctx, rel, target, "linux", assets)
+	if err != nil {
+		return a.failWork(w, "The upgrade failed", domain.Errorf(domain.CodeUnavailable, "%v", err), "")
 	}
+	w.finish(termui.Outcome{Dot: termui.Done, Text: "Downloaded deployer " + target})
 	args := []string{"server", "upgrade", "--bundle", dir}
 	if a.json {
 		args = append(args, "--json")

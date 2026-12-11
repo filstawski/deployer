@@ -1,165 +1,153 @@
 package cli
 
 import (
-	"image/color"
+	"regexp"
 	"strings"
+	"time"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
 	"github.com/filstawski/deployer/internal/domain"
+	"github.com/filstawski/deployer/internal/termui"
 )
 
-// styles renders text for a terminal. When disabled, for pipes, files, and
-// JSON output, every method returns plain text, so output that scripts read
-// keeps its simple, stable shape.
-//
-// Colors are the terminal's 16 ANSI colors, which follow the user's theme in
-// light and dark mode. The colorprofile writer removes them where they are not
-// supported or NO_COLOR is set.
-type styles struct {
-	enabled bool
-	links   bool // The terminal supports OSC 8 hyperlinks.
-}
+// soon is how little time makes a running preview worth a look.
+const soon = time.Hour
 
-var (
-	colorOK     = lipgloss.Green
-	colorBusy   = lipgloss.Yellow
-	colorBad    = lipgloss.Red
-	colorAccent = lipgloss.Cyan
-	colorMuted  = lipgloss.BrightBlack
-)
-
-func (s styles) paint(text string, style lipgloss.Style) string {
-	if !s.enabled || text == "" {
-		return text
-	}
-	return style.Render(text)
-}
-
-func (s styles) fg(text string, c color.Color) string {
-	return s.paint(text, lipgloss.NewStyle().Foreground(c))
-}
-
-func (s styles) ok(text string) string    { return s.fg(text, colorOK) }
-func (s styles) warn(text string) string  { return s.fg(text, colorBusy) }
-func (s styles) bad(text string) string   { return s.fg(text, colorBad) }
-func (s styles) muted(text string) string { return s.fg(text, colorMuted) }
-func (s styles) bold(text string) string  { return s.paint(text, lipgloss.NewStyle().Bold(true)) }
-
-// url renders a link, clickable in terminals that support it.
-func (s styles) url(u string) string {
-	// UnderlineSpaces avoids styling each character separately.
-	style := lipgloss.NewStyle().Foreground(colorAccent).Underline(true).UnderlineSpaces(true)
-	if s.links {
-		style = style.Hyperlink(u)
-	}
-	return s.paint(u, style)
-}
-
-// command renders a command the user can run.
-func (s styles) command(c string) string {
-	return s.paint(c, lipgloss.NewStyle().Foreground(colorAccent))
-}
-
-// stateColor is the color of a deployment state.
-func stateColor(st domain.State) color.Color {
-	switch st {
+// dotFor is the dot that shows a deployment's state.
+func dotFor(d domain.Deployment, now time.Time) termui.Dot {
+	switch d.State {
+	case domain.StateQueued, domain.StateBuilding, domain.StateStarting:
+		return termui.Busy
 	case domain.StateRunning:
-		return colorOK
-	case domain.StateQueued, domain.StateBuilding, domain.StateStarting, domain.StateExpired:
-		return colorBusy
+		if d.ExpiresAt != nil && d.ExpiresAt.Sub(now) < soon {
+			return termui.Ending
+		}
+		return termui.Running
 	case domain.StateFailed:
-		return colorBad
+		return termui.Failed
+	case domain.StateExpired:
+		return termui.Expired
 	default:
-		return colorMuted
+		return termui.Stopped
 	}
 }
 
-// state renders a deployment state as a colored badge, such as "● running".
-func (s styles) state(st domain.State) string {
-	if !s.enabled {
-		return string(st)
+// life is the share of a deployment's lifetime that is left.
+func life(d domain.Deployment, now time.Time) float64 {
+	if d.ExpiresAt == nil || d.ReadyAt == nil {
+		return 1
 	}
-	symbol := map[domain.State]string{
-		domain.StateRunning: "●", domain.StateQueued: "◐", domain.StateBuilding: "◐", domain.StateStarting: "◐",
-		domain.StateStopped: "○", domain.StateExpired: "◌", domain.StateFailed: "✗", domain.StateDestroyed: "–",
-	}[st]
-	return s.fg(symbol+" "+string(st), stateColor(st))
+	total := d.ExpiresAt.Sub(*d.ReadyAt)
+	if total <= 0 {
+		return 0
+	}
+	return min(max(float64(d.ExpiresAt.Sub(now))/float64(total), 0), 1)
 }
 
-// panel is a bordered box for one result, such as a deployment's details.
-type panel struct {
-	title  string      // Shown in the top border.
-	accent color.Color // Border color.
-	lines  []string    // Free text at the top, such as a URL.
-	fields [][2]string // Label and value rows; empty values are skipped.
-	notes  []string    // Free text at the bottom, such as a hint.
+// lifeRole is the color of a lifetime bar.
+func lifeRole(d domain.Deployment, now time.Time) termui.Role {
+	switch dotFor(d, now) {
+	case termui.Running:
+		return termui.Live
+	case termui.Ending:
+		return termui.Time
+	default:
+		return termui.Quiet
+	}
 }
 
-// render draws the panel no wider than width columns.
-func (p panel) render(s styles, width int) string {
-	var body []string
-	body = append(body, p.lines...)
-	labelWidth := 0
-	for _, f := range p.fields {
-		if f[1] != "" {
-			labelWidth = max(labelWidth, lipgloss.Width(f[0]))
-		}
+// lifeMeter shows how much of a deployment's lifetime is left and when it
+// ends. It is nil before the lifetime has begun.
+func (a *app) lifeMeter(st termui.Style, d domain.Deployment) *termui.Meter {
+	now := a.env.Now()
+	if d.ExpiresAt == nil || d.State == domain.StateExpired || d.State == domain.StateDestroyed {
+		return nil
 	}
-	var rows []string
-	for _, f := range p.fields {
-		if f[1] != "" {
-			rows = append(rows, s.muted(f[0]+strings.Repeat(" ", labelWidth-lipgloss.Width(f[0])))+"  "+f[1])
-		}
+	return &termui.Meter{
+		Value: life(d, now), Fill: lifeRole(d, now),
+		Left: st.Bold(timeLeft(*d.ExpiresAt, now)), Right: st.Quiet("until " + moment(*d.ExpiresAt, now)),
 	}
-	if len(rows) > 0 {
-		if len(body) > 0 {
-			body = append(body, "")
-		}
-		body = append(body, rows...)
-	}
-	if len(p.notes) > 0 {
-		body = append(body, "")
-		body = append(body, p.notes...)
-	}
-
-	border := lipgloss.RoundedBorder()
-	box := lipgloss.NewStyle().Border(border, false, true, true, true).BorderForeground(p.accent).Padding(0, 1)
-	content := strings.Join(body, "\n")
-	inner := lipgloss.Width(content) + 2
-	titleWidth := lipgloss.Width(p.title) + 5
-	if width > 0 {
-		inner = min(max(inner, titleWidth), width-2)
-		box = box.Width(inner + 2)
-	} else if inner < titleWidth {
-		box = box.Width(titleWidth + 2)
-	}
-	rendered := box.Render(content)
-
-	// lipgloss has no titled borders, so draw the top edge with the title.
-	total := lipgloss.Width(rendered)
-	edge := lipgloss.NewStyle().Foreground(p.accent)
-	fill := max(total-lipgloss.Width(p.title)-5, 1)
-	top := edge.Render(border.TopLeft+border.Top+" ") + s.bold(p.title) + edge.Render(" "+strings.Repeat(border.Top, fill)+border.TopRight)
-	return top + "\n" + rendered
 }
 
-// richTable renders rows as aligned columns under a muted header. A table
-// wider than the terminal wraps within its columns rather than at the edge.
-func richTable(s styles, header []string, rows [][]string, width int) string {
-	t := table.New().Headers(header...).Rows(rows...).
-		BorderTop(false).BorderBottom(false).BorderLeft(false).BorderRight(false).
-		BorderColumn(false).BorderHeader(false).BorderRow(false).
-		StyleFunc(func(row, col int) lipgloss.Style {
-			style := lipgloss.NewStyle().PaddingRight(2)
-			if row == table.HeaderRow {
-				style = style.Foreground(colorMuted).Bold(true)
+// timeLeft renders the time until t, such as "18h 4m left". Just after a
+// lifetime began, it names the full one instead of one that lost a second.
+func timeLeft(t, now time.Time) string {
+	left := t.Sub(now)
+	if left <= 0 {
+		return "over"
+	}
+	return domain.FormatDuration(left.Round(30*time.Second)) + " left"
+}
+
+// moment renders a time for people: "14:05", "tomorrow 14:05", or
+// "Sat 12 Dec 14:05".
+func moment(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, t.Location()) }
+	switch days := int(day(t).Sub(day(now)).Hours()/24 + 0.5); {
+	case days == 0 && !t.Before(day(now)):
+		return "today " + t.Format("15:04")
+	case days == 1:
+		return "tomorrow " + t.Format("15:04")
+	case t.Year() != now.Year():
+		return t.Format("2 Jan 2006 15:04")
+	default:
+		return t.Format("Mon 2 Jan 15:04")
+	}
+}
+
+// ago renders a past time for people: "5m ago, today 14:05".
+func ago(t, now time.Time) string { return relative(t, now) + ", " + moment(t, now) }
+
+// emblemFor is the emblem with a deployment as its dot.
+func emblemFor(d domain.Deployment, now time.Time, rows int) termui.Emblem {
+	return termui.Emblem{Rows: rows, Dot: dotFor(d, now), Life: life(d, now), Drawn: 1, Pop: 1}
+}
+
+// cardEmblem is the height of the emblem in cards.
+const cardEmblem = 6
+
+// failure is an error as a card.
+func failure(st termui.Style, title string, e *domain.Error) termui.Card {
+	c := termui.Card{Dot: st.Dot(termui.Failed, time.Time{}), Title: st.Bold(title), Lines: []string{e.Message}}
+	if e.Hint != "" {
+		c.Notes = []string{hint(st, e.Hint)}
+	}
+	return c
+}
+
+// commandInHint finds commands in advice, such as "see your deployments with:
+// deployer list" and "run deployer validate in the repository".
+var commandInHint = regexp.MustCompile(`(?i:: |\b(?:run|running|see|with|then) )((?:sudo )?deployer [^;,()]+)`)
+
+// hint renders advice as a sentence with its commands highlighted.
+func hint(st termui.Style, text string) string {
+	var out strings.Builder
+	text = upperFirst(text)
+	at := 0
+	for _, m := range commandInHint.FindAllStringSubmatchIndex(text, -1) {
+		from, to := m[2], m[3]
+		// Words can follow the command.
+		for _, word := range []string{" in ", " on ", " inside "} {
+			if i := strings.Index(text[from:to], word); i >= 0 {
+				to = from + i
 			}
-			return style
-		})
-	out := t.Render()
-	if width > 0 && lipgloss.Width(out) > width {
-		out = t.Width(width).Render()
+		}
+		out.WriteString(st.Quiet(text[at:from]) + st.Signal(text[from:to]))
+		at = to
 	}
-	return out
+	out.WriteString(st.Quiet(text[at:]))
+	return out.String()
+}
+
+// stateText says in words what a deployment's dot shows, with the time that
+// matters in that state.
+func stateText(d domain.Deployment, now time.Time) string {
+	switch {
+	case d.State == domain.StateRunning && d.ExpiresAt != nil:
+		return timeLeft(*d.ExpiresAt, now)
+	case (d.State == domain.StateStopped || d.State == domain.StateExpired) && d.PurgeAt != nil:
+		return string(d.State) + ", kept for " + domain.FormatDuration(d.PurgeAt.Sub(now))
+	default:
+		return string(d.State)
+	}
 }

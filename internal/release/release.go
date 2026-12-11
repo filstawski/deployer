@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -43,6 +44,9 @@ func Asset(binary, version, goos, goarch string) string {
 type Client struct {
 	url  string
 	http *http.Client
+	// Progress, if set, is told how many bytes of an asset have arrived.
+	// total is -1 if the server didn't say.
+	Progress func(asset string, done, total int64)
 }
 
 // New returns a client for the releases at baseURL, or DefaultURL if empty.
@@ -165,7 +169,11 @@ func (c *Client) fetch(ctx context.Context, url, dir, wantSum string) (string, e
 		return "", err
 	}
 	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, hash), resp.Body)
+	var body io.Reader = resp.Body
+	if c.Progress != nil {
+		body = &counter{Reader: body, report: func(done int64) { c.Progress(path.Base(url), done, resp.ContentLength) }}
+	}
+	_, err = io.Copy(io.MultiWriter(f, hash), body)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -180,6 +188,20 @@ func (c *Client) fetch(ctx context.Context, url, dir, wantSum string) (string, e
 		return "", err
 	}
 	return f.Name(), nil
+}
+
+// counter reports how much has been read.
+type counter struct {
+	io.Reader
+	done   int64
+	report func(done int64)
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.done += int64(n)
+	c.report(c.done)
+	return n, err
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {

@@ -37,6 +37,8 @@ so on. They match the installed version.
 
 - **Without a terminal the CLI never prompts.** It uses defaults or reports what
   is missing. `destroy` needs `--yes`, and `extend` needs `--by`.
+- **Never run `deployer` without a command.** In a terminal session, that opens a
+  full-screen dashboard for people and doesn't return. Use `deployer list --json`.
 - **Each deploy creates a new preview**, even for the same branch. To show new
   commits on a preview you already shared, push, then run `deployer update NAME --json`.
   It keeps the name and URL.
