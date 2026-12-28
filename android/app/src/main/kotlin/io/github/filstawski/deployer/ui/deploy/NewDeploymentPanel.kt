@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.filstawski.deployer.api.Deployment
+import io.github.filstawski.deployer.model.uploaded
 import io.github.filstawski.deployer.ui.brand.Dot
 import io.github.filstawski.deployer.ui.brand.DotLook
 import io.github.filstawski.deployer.ui.brand.addD
@@ -352,7 +353,7 @@ private fun BranchRow(state: NewDeploymentState, name: String, onClick: () -> Un
     val haptics = LocalHapticFeedback.current
     val chosen = name in state.selected
     val branch = state.branches.firstOrNull { it.name == name }
-    val live = state.live.firstOrNull { it.projectId == state.project?.id && it.ref == name }
+    val live = state.live.firstOrNull { it.projectId == state.project?.id && !it.uploaded && it.ref == name }
     val ground by animateColorAsState(if (chosen && state.picking) colors.panel2 else colors.panel2.copy(alpha = 0f), tween(200), label = "chosen")
     val path = remember { Path() }
     Row(

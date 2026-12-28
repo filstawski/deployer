@@ -23,12 +23,13 @@ their logs.
 Run `deployer validate --json` in the repository. It reads the local files, so
 also check that the committed and pushed version matches: `git status`, then
 `git log origin/BRANCH -1`. Fix the file using [recipes.md](recipes.md), commit,
-push, and deploy again.
+push, and deploy again. A folder needs no push: fix it and deploy it again.
 
 | Message | Fix |
 | --- | --- |
 | `FOLDER has no index.html` | `source.static` must name the folder that holds the site's `index.html`. If the site has to be built first, use a Dockerfile. |
 | `http: only applies to a Dockerfile`, and similar | Static files take no port, health check, or variables. Remove those fields. |
+| `FOLDER has no deployer.yaml, and no index.html to serve as a website` | Name the folder that holds the site, such as `./dist` after a build, or add a recipe. If the hint names a file that is neither media, a document, nor an archive, a page of files can't show it: deploy a folder without it. |
 | `field static not found` | The server is older than static sites. Tell the user; an administrator can upgrade it. A Dockerfile works meanwhile. |
 
 ### BUILD_FAILED: the Docker build failed
@@ -105,7 +106,7 @@ Deploy again once. If it repeats, report it to the user.
 | `INVALID_INPUT` | 2 | A bad flag, name, or value, such as a lifetime above the server's maximum. | Read the message. Check limits with `deployer status --json`. |
 | `NAME_TAKEN` | 1 | A deployment that isn't destroyed has that name. | Choose another `--name`, or destroy the old preview if it's yours. |
 | `ALREADY_EXISTS` | 1 | `project add` with a name that is registered. | Use the existing project: `deployer project show NAME --json`. |
-| `QUOTA_EXCEEDED` | 1 | The server is at its limit of deployments, or its queue is full. | Destroy previews you created and no longer need. Otherwise ask the user. |
+| `QUOTA_EXCEEDED` | 1 | The server is at its limit of deployments, its queue is full, or its disk has no room for an upload. | Destroy previews you created and no longer need. Otherwise ask the user. |
 | `INVALID_STATE` | 1 | The action doesn't fit the state. | Follow the hint; see below. |
 | `OPERATION_IN_PROGRESS` | 1 | The deployment has another operation running. | `deployer operation wait ID --json` with the ID from the hint, then retry. |
 | `IDEMPOTENCY_CONFLICT` | 1 | The key was already used for a different request. | Use a new key for the new request. |
@@ -113,8 +114,8 @@ Deploy again once. If it repeats, report it to the user.
 | `UNAUTHENTICATED` | 3 | No token, or the token is invalid or expired. | Stop and ask the user for a valid token. |
 | `FORBIDDEN` | 3 | The token lacks a scope, or access to that project. | Stop and tell the user which action needs access. |
 | `GITHUB_NOT_CONFIGURED` | 1 | The server has no GitHub App. | An administrator runs `deployer github setup`. |
-| `UNAVAILABLE` | 1 | The server can't reach its database or gateway. | Retry later; report it if it lasts. |
-| `UNSUPPORTED` | 1 | The server is too old for the request. | Tell the user; an administrator can upgrade it. |
+| `UNAVAILABLE` | 1 | The server, or its database or gateway, can't be reached. | Retry later; report it if it lasts. A large upload continues where it stopped when you repeat the command. |
+| `UNSUPPORTED` | 1 | The server is too old for the request, such as deploying a folder. | Tell the user; an administrator can upgrade it. |
 | `WAIT_TIMEOUT` | 4 | The CLI stopped waiting; the work continues. | `deployer operation wait ID --json`. |
 | `CLIENT_ERROR` | 1 | The CLI couldn't connect, or another local problem. | Read the message: check `DEPLOYER_URL`, the network, and the login. |
 

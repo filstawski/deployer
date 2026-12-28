@@ -101,6 +101,26 @@ CREATE TABLE events (
 `, `
 ALTER TABLE operations ADD COLUMN request TEXT;
 ALTER TABLE operations ADD COLUMN checkpoint TEXT;
+`, `
+ALTER TABLE deployments ADD COLUMN source TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE uploads (
+	id           TEXT PRIMARY KEY,
+	project_id   TEXT NOT NULL,
+	-- Empty until all of it has arrived. files and size are announced until
+	-- then.
+	digest       TEXT NOT NULL DEFAULT '',
+	files        INTEGER NOT NULL,
+	size         INTEGER NOT NULL,
+	received     INTEGER NOT NULL DEFAULT 0,
+	created_by   TEXT NOT NULL,
+	created_at   INTEGER NOT NULL,
+	-- When it was last added to.
+	active_at    INTEGER NOT NULL,
+	-- The operation that deploys it; empty while it waits.
+	operation_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX uploads_operation ON uploads (operation_id);
 `}
 
 func (s *Store) migrate() error {

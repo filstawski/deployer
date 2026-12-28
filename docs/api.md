@@ -45,7 +45,8 @@ requests. Repeating a request with the same key returns the original result.
 Using the same key with a different request returns `IDEMPOTENCY_CONFLICT`. Keys
 are scoped to the token and kept for 7 days.
 
-**Bodies** are JSON objects of at most 64 KiB. Unknown fields are rejected.
+**Bodies** are JSON objects of at most 64 KiB, except for the pieces of
+[uploads](#requests). Unknown fields are rejected.
 Times are RFC 3339 in UTC; durations are in seconds.
 
 Path parameters accept a name or an ID: `{project}` is `shop` or `prj_...`, and
@@ -63,6 +64,10 @@ Path parameters accept a name or an ID: `{project}` is `shop` or `prj_...`, and
 | `DELETE /v1/projects/{project}` | `projects:write` | Remove a project without live deployments |
 | `POST /v1/projects/{project}/verify` | `projects:write` | Check repository access (operation) |
 | `GET /v1/projects/{project}/branches` | `projects:read` | List the repository's branches |
+| `POST /v1/projects/{project}/uploads` | `deployments:write` | Announce files to upload and deploy |
+| `GET /v1/projects/{project}/uploads/{upload}` | `deployments:write` | Get an upload, to continue it |
+| `PUT /v1/projects/{project}/uploads/{upload}?offset=N` | `deployments:write` | Send a piece of it |
+| `POST /v1/projects/{project}/uploads/{upload}/complete` | `deployments:write` | Check and unpack it once everything was sent |
 | `GET /v1/deployments` | `deployments:read` | List deployments: `?project=shop`, `?all=true` includes destroyed |
 | `POST /v1/deployments` | `deployments:write` | Create a deployment (operation) |
 | `GET /v1/deployments/{deployment}` | `deployments:read` | Get a deployment |
@@ -115,6 +120,9 @@ Tokens see only the projects, deployments, and operations they are granted.
 `expires_at` is unset until the deployment first becomes ready. `purge_at` is
 when it will be destroyed automatically.
 
+A deployment of uploaded files has `"source": "upload"`. Its `ref` is
+`upload`, and its `commit` is a SHA-256 fingerprint of their content.
+
 ### Branch
 
 ```json
@@ -162,7 +170,8 @@ and a successful `deployment.update` has
 { "name": "shop", "repository": "https://github.com/acme/shop" }
 ```
 
-Returns `201` with the project. GitHub SSH URLs are converted to HTTPS.
+Returns `201` with the project. GitHub SSH URLs are converted to HTTPS. Leave
+`repository` out for a project that only holds uploads.
 
 **Create a deployment**: `POST /v1/deployments`
 
@@ -172,6 +181,73 @@ Returns `201` with the project. GitHub SSH URLs are converted to HTTPS.
 
 `name` and `ttl_seconds` are optional. Returns `202` with
 `{"deployment": {...}, "operation": {...}}`. The URL is reserved immediately.
+
+**Upload files**: `POST /v1/projects/{project}/uploads`
+
+An upload is a gzip-compressed tar archive with a `deployer.yaml` at its top. It
+is sent in pieces, so that a lost connection costs one piece and not the whole
+upload. First, announce how many files there are, and their size in bytes before
+packing:
+
+```json
+{ "files": 12, "size": 5368709120 }
+```
+
+Returns `201`, or `QUOTA_EXCEEDED` when the server's disk has no room for them:
+
+```json
+{
+  "id": "upl_4x8q2m7kwzcv",
+  "project_id": "prj_9s6vn7ax49yx",
+  "files": 12,
+  "size": 5368709120,
+  "received": 0,
+  "created_at": "2026-12-28T10:00:00Z",
+  "expires_at": "2026-12-29T10:00:00Z"
+}
+```
+
+Then `PUT` the archive in order, up to 32 MiB at a time. `offset` is the piece's
+position in the archive, and always equals `received`, the number of bytes the
+server has. Each answer has the new `received`. Sending a piece again is safe.
+After an interruption, `GET` the upload and go on from its `received`; the
+archive must be the same, byte for byte. An offset that leaves a gap fails with
+`INVALID_STATE`.
+
+Last, `POST` to `complete`. The server unpacks the archive, which takes a while
+for gigabytes, and answers with the upload and its `digest`. If the answer gets
+lost, ask again. An archive that can't be used is deleted, and the upload with
+it. Deploy the upload once, by passing its ID instead of a ref:
+
+```sh
+uploads="$DEPLOYER_URL/v1/projects/my-site/uploads"
+auth="Authorization: Bearer $DEPLOYER_TOKEN"
+
+export COPYFILE_DISABLE=1    # keeps tar on macOS from adding files of its own
+tar -czf site.tar.gz -C my-site .
+curl -H "$auth" "$uploads" -d '{"files": 12, "size": 5368709120}'
+upload=upl_4x8q2m7kwzcv      # the id from the answer
+
+split -b 32m site.tar.gz piece.
+offset=0
+for piece in piece.*; do
+  curl -f -X PUT -H "$auth" "$uploads/$upload?offset=$offset" --data-binary "@$piece" || break
+  offset=$((offset + $(wc -c < "$piece")))
+done
+curl -X POST -H "$auth" "$uploads/$upload/complete"
+
+curl -H "$auth" "$DEPLOYER_URL/v1/deployments" \
+  -d "{\"project\": \"my-site\", \"upload\": \"$upload\", \"name\": \"demo\"}"
+```
+
+An upload is removed 24 hours after its last piece if it isn't deployed.
+`uploads` in `GET /v1/server` has the server's limits: `max_size` in bytes, which
+the administrator [sets](installation.md#uploads), `max_files`, and `piece_size`.
+Servers without that field don't accept uploads. An archive that holds more than
+was announced is refused with `INVALID_INPUT`, as are absolute paths, paths or
+links that lead out of the folder, hard links, and device files. Two uploads with
+the same content count as the same request when a deploy is repeated with its
+idempotency key.
 
 **Update**: `POST /v1/deployments/{deployment}/update`
 
@@ -186,6 +262,10 @@ builds. Its container is then replaced, and visitors see the progress page until
 the new version passes its health check. If it doesn't, the previous version is
 started again, and the operation fails. `changed` is `false` when the ref still
 pointed at the running commit. Expired deployments must be extended first.
+
+Pass `{"upload": "upl_..."}` instead to replace the content with uploaded
+files. A deployment that came from an upload can't be updated without one of
+the two.
 
 **Extend**: `POST /v1/deployments/{deployment}/extend`
 

@@ -75,6 +75,9 @@ func (c *Controller) reconcile(ctx context.Context, boot bool) {
 			c.log.Warn("reconcile deployment", "deployment", d.ID, "error", err)
 		}
 	}
+	if err := c.pruneUploads(ctx); err != nil && ctx.Err() == nil {
+		c.log.Warn("prune uploads", "error", err)
+	}
 	c.publish(ctx)
 }
 

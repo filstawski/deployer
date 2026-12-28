@@ -47,6 +47,7 @@ import io.github.filstawski.deployer.model.Tone
 import io.github.filstawski.deployer.model.expiresSoon
 import io.github.filstawski.deployer.model.formatDuration
 import io.github.filstawski.deployer.model.label
+import io.github.filstawski.deployer.model.origin
 import io.github.filstawski.deployer.model.timeLeft
 import io.github.filstawski.deployer.model.tone
 import io.github.filstawski.deployer.ui.brand.DotLook
@@ -108,7 +109,7 @@ fun CardTexts(
                         .onPlaced { onName(it, it.size.width) }
                         .graphicsLayer { alpha = if (nameless) 0f else 1f },
                 )
-                Text("${deployment.project} · ${deployment.ref}", style = DeployerType.small, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${deployment.project} · ${deployment.origin}", style = DeployerType.small, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val time = cardTime(deployment, now)

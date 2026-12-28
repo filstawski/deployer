@@ -60,11 +60,11 @@ func TestWaitTimeoutLeavesOperationRunning(t *testing.T) {
 	c, _ := client.New(env.Server.URL, env.AdminToken, client.Options{})
 	ctx := context.Background()
 	c.CreateProject(ctx, domain.CreateProjectRequest{Name: "shop", Repository: "https://github.com/acme/shop"}, "")
+	env.Runtime.Set(func(r *fakes.Runtime) { r.Gate = make(chan struct{}) })
 	resp, err := c.Deploy(ctx, domain.CreateDeploymentRequest{Project: "shop", Ref: "main"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.Runtime.Set(func(r *fakes.Runtime) { r.BlockBuild = resp.Deployment.ID })
 	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	_, err = c.Wait(short, resp.Operation.ID, nil)

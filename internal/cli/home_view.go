@@ -376,7 +376,11 @@ func (h *homeView) details(s termui.Style, r *homeRow, width, rows int) []string
 	if d.Commit != "" && !domain.IsCommitSHA(d.Ref) {
 		commit = shortCommit(d.Commit)
 	}
-	card.Fields = [][2]string{{"Project", s.In(termui.Ink, d.Project)}, {"Commit", s.In(termui.Ink, commit)}}
+	built := "Commit"
+	if d.Uploaded() {
+		built = "Upload"
+	}
+	card.Fields = [][2]string{{"Project", s.In(termui.Ink, d.Project)}, {built, s.In(termui.Ink, commit)}}
 
 	emblem := termui.Emblem{Rows: cardEmblem, Dot: r.dot, Life: h.life.At(), Drawn: 1, Pop: 0.35 + 0.65*h.in(h.picked, 300*time.Millisecond)}
 	if !r.changed.IsZero() {

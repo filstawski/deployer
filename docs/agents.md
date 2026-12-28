@@ -53,14 +53,19 @@ export DEPLOYER_TOKEN=dpl_...
 ```
 
 A project-scoped token can deploy and manage that project's previews, but
-cannot register projects, create tokens, or see other projects.
+cannot register projects, create tokens, or see other projects. With one, name
+the project when deploying a folder.
 
 ## The workflow
 
 1. **Check the recipe** before pushing, if you changed it:
    `deployer validate --json`.
 2. **Push the branch.** The server builds what is on the Git host, not local
-   files.
+   files. If there is nothing to push to, or the work isn't meant to be
+   committed yet, pass the folder in the next step instead of `--ref`:
+   `deployer deploy shop ./dist --json`. [Deploying a folder](cli.md#deploying-a-folder)
+   says what is uploaded. A zip file, or a folder of
+   [videos and documents](cli.md#videos-and-other-files), works the same way.
 3. **Deploy and wait:**
 
    ```sh

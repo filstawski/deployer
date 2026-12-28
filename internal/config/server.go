@@ -74,6 +74,8 @@ type Deployments struct {
 	CPUs             float64  `yaml:"cpus"`
 	MemoryMB         int      `yaml:"memory_mb"`
 	PIDs             int      `yaml:"pids"`
+	// MaxUploadMB is the largest folder that can be uploaded, in MB of files.
+	MaxUploadMB int `yaml:"max_upload_mb"`
 	// Egress allows applications to open outbound connections at runtime.
 	// Builds can always download dependencies.
 	Egress bool `yaml:"egress"`
@@ -97,6 +99,7 @@ func Defaults() Server {
 			CPUs:             1,
 			MemoryMB:         512,
 			PIDs:             256,
+			MaxUploadMB:      10 << 10,
 		},
 	}
 }
@@ -158,6 +161,8 @@ func (c Server) Validate() error {
 		return fmt.Errorf("deployments.build_timeout: must be between 1m and 2h")
 	case d.CPUs <= 0 || d.CPUs > 64 || d.MemoryMB < 32 || d.PIDs < 16:
 		return fmt.Errorf("deployments: cpus must be in (0, 64], memory_mb at least 32, and pids at least 16")
+	case d.MaxUploadMB < 1 || d.MaxUploadMB > 1<<20:
+		return fmt.Errorf("deployments.max_upload_mb: must be between 1 and %d", 1<<20)
 	}
 	if c.API.PublicURL != "" {
 		if err := validateOrigin(c.API.PublicURL); err != nil {

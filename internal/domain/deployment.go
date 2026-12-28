@@ -24,18 +24,23 @@ func (s State) InProgress() bool {
 // Live reports whether the deployment still owns resources and its name.
 func (s State) Live() bool { return s != StateDestroyed }
 
-// Deployment is one isolated preview environment built from a single commit.
+// Deployment is one isolated preview environment built from a single commit or
+// uploaded folder.
 type Deployment struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	ProjectID string `json:"project_id"`
 	Project   string `json:"project"`
-	Ref       string `json:"ref"`
-	Commit    string `json:"commit,omitempty"`
-	State     State  `json:"state"`
-	Error     *Error `json:"error,omitempty"`
-	Hostname  string `json:"hostname"`
-	URL       string `json:"url"`
+	// Source is SourceUpload if the deployment was built from an uploaded
+	// folder, and empty for Git. An uploaded deployment has UploadRef for its
+	// ref, and the digest of the folder's content for its commit.
+	Source   string `json:"source,omitempty"`
+	Ref      string `json:"ref"`
+	Commit   string `json:"commit,omitempty"`
+	State    State  `json:"state"`
+	Error    *Error `json:"error,omitempty"`
+	Hostname string `json:"hostname"`
+	URL      string `json:"url"`
 
 	// TTLSeconds is the lifetime granted at first readiness.
 	TTLSeconds int64      `json:"ttl_seconds"`
@@ -58,6 +63,9 @@ type Deployment struct {
 	HealthTimeout time.Duration     `json:"-"`
 	Env           map[string]string `json:"-"`
 }
+
+// Uploaded reports whether the deployment was built from an uploaded folder.
+func (d Deployment) Uploaded() bool { return d.Source == SourceUpload }
 
 // TTL returns the granted lifetime.
 func (d Deployment) TTL() time.Duration { return time.Duration(d.TTLSeconds) * time.Second }

@@ -40,6 +40,8 @@ class BulkTest {
         assertEquals(listOf(BulkAction.Stop, BulkAction.Update, BulkAction.Extend, BulkAction.Destroy), BulkAction.entries.filter { it.appliesTo(running) })
         assertEquals(listOf(BulkAction.Start, BulkAction.Update, BulkAction.Extend, BulkAction.Destroy), BulkAction.entries.filter { it.appliesTo(stopped) })
         assertTrue(BulkAction.Start.appliesTo(neverBuilt).not())
+        val uploaded = running.copy(source = "upload")
+        assertEquals("only a computer with the folder can update it", listOf(BulkAction.Stop, BulkAction.Extend, BulkAction.Destroy), BulkAction.entries.filter { it.appliesTo(uploaded) })
     }
 
     @Test fun extendsEachAsFarAsItMay() {

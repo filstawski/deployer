@@ -250,6 +250,7 @@ deployments:
   memory_mb: 512
   pids: 256
   egress: false                   # let apps open outbound connections
+  max_upload_mb: 10240            # largest upload from a computer, in MB of files
 ```
 
 Durations accept `m`, `h`, `d`, and `w` units, such as `90m`, `12h`, or `2w`.
@@ -264,6 +265,43 @@ deployments:
 Edits to `server.yaml` survive upgrades. `deployer status` shows the lifetime
 limits in effect, and the deploy form and `deployer extend` offer choices up to
 the maximum.
+
+### Uploads
+
+`deployer deploy ./my-site` [uploads files](cli.md#deploying-a-folder) from a
+computer, up to 10 GB at a time. To change the limit, set `max_upload_mb`:
+
+```yaml
+deployments:
+  max_upload_mb: 51200            # 50 GB
+```
+
+**Disk space.** Static sites and pages of files are stored once, in
+`/var/lib/deployer/sites`, so 5 GB of videos take 5 GB. While an update runs, its
+new version is stored next to the old one. Apps with a Dockerfile need several
+times their size, for the build and the image. An upload that wouldn't leave
+512 MB free is refused before it starts. Uploads that nobody deploys are removed
+after 24 hours, and a preview's files when it is destroyed.
+
+**nginx.** The site that the installer writes accepts uploads, and
+`deployer upgrade` adds that to a site from an earlier release. If you manage the
+site yourself, add this to the server block of `api.previews.example.com`, next to
+its `location /`, with the same `proxy_set_header` lines:
+
+```nginx
+location ~ ^/v1/projects/[^/]+/uploads(/|$) {
+    proxy_pass http://127.0.0.1:7420;
+    client_max_body_size 32m;
+    proxy_request_buffering off;
+    proxy_http_version 1.1;
+    proxy_read_timeout 15m;
+}
+```
+
+Without it, uploads over nginx's limit of 1 MB fail with "too large". Files are
+sent in pieces of 32 MB, so they also pass proxies with limits of their own, such
+as Cloudflare's 100 MB. A CLI connected over [SSH](#without-a-public-api) doesn't
+go through nginx.
 
 ## What is installed where
 
@@ -280,14 +318,17 @@ the maximum.
 | `/var/lib/deployer/admin.token` | Administrator token, created on first start |
 | `/var/lib/deployer/github-app.json` | GitHub App key, after [GitHub setup](github.md) |
 | `/var/lib/deployer/deployments/` | Build logs |
+| `/var/lib/deployer/uploads/` | Uploads that arrive or wait to be deployed |
+| `/var/lib/deployer/sites/` | The files of static sites, until their previews are destroyed |
 | `/var/lib/deployer/backups/` | Database backups from upgrades |
 
 In Docker, Deployer creates a `deployer-gateway-*` container, a
 `deployer-builder-*` BuildKit builder, and one container, network, and image
-per preview. They all carry an `io.deployer.installation` label. Deployer never
+per preview. Static sites have no image of their own. They all carry an `io.deployer.installation` label. Deployer never
 touches Docker resources without its label.
 
-**Back up** `/var/lib/deployer` and `/etc/deployer`. Stop the service first, or
+**Back up** `/var/lib/deployer` and `/etc/deployer`. `uploads/` and `sites/` can be
+large, and only hold copies of what was deployed. Stop the service first, or
 copy `state.db` with `sqlite3 state.db ".backup /path/backup.db"`.
 
 ## Uninstalling

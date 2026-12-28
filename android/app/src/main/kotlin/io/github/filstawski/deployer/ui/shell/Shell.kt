@@ -68,6 +68,7 @@ import io.github.filstawski.deployer.model.expiryAfter
 import io.github.filstawski.deployer.model.leaseRemaining
 import io.github.filstawski.deployer.model.previews
 import io.github.filstawski.deployer.model.ttl
+import io.github.filstawski.deployer.model.uploaded
 import io.github.filstawski.deployer.ui.brand.DotLook
 import io.github.filstawski.deployer.ui.brand.DotMotion
 import io.github.filstawski.deployer.ui.brand.tone
@@ -575,7 +576,7 @@ private fun Tools(page: Page, shell: ShellState) {
             .padding(start = 6.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (state.canWrite && d != null) Tool("Update", DeployerIcons.Update, idle && d.canUpdate, { shell.open(Dock.Ask(updateQuestion(d, page.model::update))) })
+        if (state.canWrite && d != null && !d.uploaded) Tool("Update", DeployerIcons.Update, idle && d.canUpdate, { shell.open(Dock.Ask(updateQuestion(d, page.model::update))) })
         Tool("Logs", DeployerIcons.Terminal, d != null, { shell.open(Dock.Logs(build = d?.state?.inProgress == true || d?.image.isNullOrEmpty())) })
         if (state.canWrite && d != null) {
             if (d.state == State.Running || d.state.inProgress) {

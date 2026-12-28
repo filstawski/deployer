@@ -85,14 +85,27 @@ func (c *Client) BaseURL() string { return c.base }
 // that are safe to repeat are retried on connection failures and gateway
 // errors: GETs, and writes that carry an idempotency key.
 func (c *Client) do(ctx context.Context, method, path, key string, in, out any) error {
-	var body []byte
+	var b *body
 	if in != nil {
-		var err error
-		if body, err = json.Marshal(in); err != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
 			return err
 		}
+		b = &body{contentType: "application/json", size: int64(len(data)), open: func() io.Reader { return bytes.NewReader(data) }}
 	}
-	retryable := method == http.MethodGet || key != ""
+	return c.send(ctx, c.http, method, path, key, b, out, method == http.MethodGet || key != "")
+}
+
+// body is a request body that can be sent again.
+type body struct {
+	contentType string
+	size        int64
+	open        func() io.Reader
+}
+
+// send performs a request, again if it is retryable and failed for a reason
+// that may pass.
+func (c *Client) send(ctx context.Context, h *http.Client, method, path, key string, b *body, out any, retryable bool) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -102,7 +115,7 @@ func (c *Client) do(ctx context.Context, method, path, key string, in, out any) 
 			case <-time.After(time.Duration(attempt) * 500 * time.Millisecond):
 			}
 		}
-		transient, err := c.once(ctx, method, path, key, body, out)
+		transient, err := c.once(ctx, h, method, path, key, b, out)
 		if err == nil {
 			return nil
 		}
@@ -115,10 +128,10 @@ func (c *Client) do(ctx context.Context, method, path, key string, in, out any) 
 }
 
 // once sends one request. It reports whether a failure may be temporary.
-func (c *Client) once(ctx context.Context, method, path, key string, body []byte, out any) (bool, error) {
+func (c *Client) once(ctx context.Context, h *http.Client, method, path, key string, b *body, out any) (bool, error) {
 	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
+	if b != nil {
+		reader = b.open()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
@@ -127,13 +140,14 @@ func (c *Client) once(ctx context.Context, method, path, key string, body []byte
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.UserAgent)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if b != nil {
+		req.ContentLength = b.size
+		req.Header.Set("Content-Type", b.contentType)
 	}
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := h.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -147,9 +161,16 @@ func (c *Client) once(ctx context.Context, method, path, key string, body []byte
 	}
 	defer resp.Body.Close()
 	transient := resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout
+	// From a proxy in front of Deployer: too many requests, or one of
+	// Cloudflare's own codes for a server that didn't answer.
+	proxy := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 520 && resp.StatusCode <= 524
+	if resp.StatusCode == http.StatusRequestEntityTooLarge { // Never sent by Deployer itself.
+		return false, domain.Errorf(domain.CodeUnavailable, "the web server in front of %s refused the upload as too large (HTTP 413)", c.base).
+			WithHint("an administrator allows requests of %d MB there; see docs/installation.md#uploads", domain.UploadPieceSize>>20)
+	}
 	var env domain.Envelope[json.RawMessage]
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&env); err != nil {
-		return transient, domain.Errorf(domain.CodeUnavailable, "%s did not return a Deployer API response (HTTP %d); check the server URL", c.base, resp.StatusCode)
+		return transient || proxy, domain.Errorf(domain.CodeUnavailable, "%s did not return a Deployer API response (HTTP %d); check the server URL", c.base, resp.StatusCode)
 	}
 	if env.Error != nil {
 		return transient, env.Error

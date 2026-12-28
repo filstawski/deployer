@@ -225,6 +225,8 @@ func describe(op domain.Operation, d domain.Deployment) (key, doing, done string
 	switch {
 	case d.State == domain.StateQueued:
 		return "queued", "Waiting for a build slot", "Queued"
+	case d.State == domain.StateBuilding && d.Uploaded():
+		return "building", "Building the folder", "Built the folder"
 	case d.State == domain.StateBuilding:
 		return "building", "Building " + refAt(d), "Built " + refAt(d)
 	case d.State == domain.StateStarting:

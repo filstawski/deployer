@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/filstawski/deployer/internal/config"
+	"github.com/filstawski/deployer/internal/domain"
 )
 
 // unitFile is the systemd service. The service account belongs to the docker
@@ -116,6 +117,21 @@ server {
         proxy_set_header X-Forwarded-Proto https;
         proxy_read_timeout 120s;
     }
+    # Folders sent by deployer deploy, in pieces. They are passed on as they
+    # arrive, so that the API can refuse one without a valid token before it is
+    # stored. Unpacking a large folder takes the API a while.
+    location ~ ^/v1/projects/[^/]+/uploads(/|$) {
+        limit_req zone=deployer_api burst=50 nodelay;
+        limit_req_status 429;
+        client_max_body_size %[5]dm;
+        proxy_pass http://127.0.0.1:%[4]d;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 15m;
+    }
     location = /healthz {
         proxy_pass http://127.0.0.1:%[4]d;
     }
@@ -123,7 +139,7 @@ server {
         return 404;
     }
 }
-`, o.APIHost, o.TLSCert, o.TLSKey, o.APIPort)
+`, o.APIHost, o.TLSCert, o.TLSKey, o.APIPort, domain.UploadPieceSize>>20)
 	}
 	return b.String()
 }

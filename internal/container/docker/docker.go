@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -35,7 +36,8 @@ type Limits struct {
 // Options configures the runtime.
 type Options struct {
 	InstallationID string
-	// StateDir holds the gateway token and the gateway image build context.
+	// StateDir holds the gateway token, the gateway image build context, and
+	// the files of static sites.
 	StateDir string
 	Limits   Limits
 	// Egress lets applications open outbound connections.
@@ -49,7 +51,8 @@ type Docker struct {
 	opts    Options
 	gateway string
 	builder string
-	// gatewayImage is set by EnsureGateway. Static sites are built on it.
+	// gatewayImage is the ID of the gateway's image, set by EnsureGateway.
+	// Static sites run in it too.
 	gatewayImage string
 }
 
@@ -105,11 +108,10 @@ func missing(output string) bool {
 
 // Build implements container.Runtime.
 func (d *Docker) Build(ctx context.Context, spec container.BuildSpec, log io.Writer) (string, error) {
-	build := d.buildDockerfile
 	if spec.Static != "" {
-		build = d.buildStatic
+		return d.buildSite(ctx, spec, log)
 	}
-	if err := build(ctx, spec, log); err != nil {
+	if err := d.buildDockerfile(ctx, spec, log); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -151,7 +153,7 @@ func (d *Docker) Start(ctx context.Context, spec container.RunSpec) error {
 	if err != nil {
 		return err
 	}
-	wantSpec := runSpecHash(spec, d.opts)
+	wantSpec := d.runSpecHash(spec)
 	if exists && labels[labelSpec] != wantSpec {
 		if _, err := d.run(ctx, nil, "rm", "--force", appName(id)); err != nil {
 			return err
@@ -194,13 +196,21 @@ func (d *Docker) createArgs(spec container.RunSpec, specHash string) []string {
 	for _, k := range keys {
 		args = append(args, "--env", k+"="+spec.Env[k])
 	}
+	if dir, ok := d.siteDir(spec.DeploymentID, spec.Image); ok {
+		return append(args, "--read-only", "--mount", "type=bind,src="+dir+",dst=/site,readonly",
+			"--entrypoint", "/deployerd", d.gatewayImage, "static", "/site")
+	}
 	return append(args, spec.Image)
 }
 
 // runSpecHash identifies a container's configuration, so a changed image or
 // setting replaces the container instead of reusing a stale one.
-func runSpecHash(spec container.RunSpec, opts Options) string {
-	b, _ := json.Marshal([]any{spec, opts.Limits, opts.Egress})
+func (d *Docker) runSpecHash(spec container.RunSpec) string {
+	parts := []any{spec, d.opts.Limits, d.opts.Egress}
+	if _, ok := d.siteDir(spec.DeploymentID, spec.Image); ok {
+		parts = append(parts, d.gatewayImage)
+	}
+	b, _ := json.Marshal(parts)
 	return hashBytes(b)[:16]
 }
 
@@ -245,11 +255,14 @@ func (d *Docker) Remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	return nil
+	return os.RemoveAll(d.sites(id))
 }
 
 // RemoveImage implements container.Runtime.
 func (d *Docker) RemoveImage(ctx context.Context, id, image string) error {
+	if dir, ok := d.siteDir(id, image); ok {
+		return os.RemoveAll(dir)
+	}
 	if _, exists, err := d.inspectLabels(ctx, "image", image, id); err != nil || !exists {
 		return err
 	}
@@ -305,7 +318,8 @@ func (d *Docker) AttachGateway(ctx context.Context, id string) error {
 }
 
 // RemoveAll deletes every container, network, and image owned by this
-// installation, plus its builder. It is used by uninstall and tests.
+// installation, plus its builder and static sites. It is used by uninstall and
+// tests.
 func (d *Docker) RemoveAll(ctx context.Context) error {
 	filter := "label=" + labelInstallation + "=" + d.opts.InstallationID
 	for _, kind := range []string{"container", "network", "image"} {
@@ -331,7 +345,7 @@ func (d *Docker) RemoveAll(ctx context.Context) error {
 	if _, err := d.run(ctx, nil, "buildx", "rm", "--force", d.builder); err != nil && !missing(err.Error()) {
 		return err
 	}
-	return nil
+	return os.RemoveAll(d.sites(""))
 }
 
 func lastLine(s string) string {

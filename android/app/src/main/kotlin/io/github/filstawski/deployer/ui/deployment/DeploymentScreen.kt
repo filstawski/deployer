@@ -69,6 +69,7 @@ import io.github.filstawski.deployer.model.formatDuration
 import io.github.filstawski.deployer.model.nextStep
 import io.github.filstawski.deployer.model.timeLeft
 import io.github.filstawski.deployer.model.ttl
+import io.github.filstawski.deployer.model.uploaded
 import io.github.filstawski.deployer.ui.brand.BranchLook
 import io.github.filstawski.deployer.ui.brand.BranchMotion
 import io.github.filstawski.deployer.ui.brand.DotLook
@@ -344,8 +345,8 @@ private fun ColumnScope.Facts(
     Rise(morph, 4, d.state != State.Destroyed) { Lease(d, state, times, now, onExtend) }
     Rise(morph, 5) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp)) {
-            Fact("Branch", d.ref, mono = true)
-            Fact("Commit", d.commit.take(7).ifEmpty { "not built yet" }, mono = d.commit.isNotEmpty())
+            if (d.uploaded) Fact("Source", "Uploaded from a computer") else Fact("Branch", d.ref, mono = true)
+            Fact(if (d.uploaded) "Upload" else "Commit", d.commit.take(7).ifEmpty { "not built yet" }, mono = d.commit.isNotEmpty())
             if (d.port > 0) Fact("Health check", ":${d.port}${d.healthPath}", mono = true)
             Fact("Created", times.ago(d.createdAt, now) + if (d.createdBy == state.status?.token?.id) " by this phone" else "")
         }

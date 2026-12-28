@@ -23,7 +23,8 @@ const maxBuildLog = 8 << 20
 
 // handleCreate builds and starts a new deployment. Each step records its
 // result, so a retry after a crash resumes: a recorded commit is fetched
-// again exactly, and a recorded image is not rebuilt.
+// again exactly, and a recorded image is not rebuilt. The files of an upload
+// are kept until its operation has ended.
 func (c *Controller) handleCreate(ctx context.Context, op domain.Operation) (any, error) {
 	d, err := c.store.GetDeployment(ctx, op.DeploymentID)
 	if err != nil {
@@ -42,7 +43,7 @@ func (c *Controller) handleCreate(ctx context.Context, op domain.Operation) (any
 			})
 			return err
 		}
-		v, err := c.build(ctx, d, buildOptions{ref: d.Ref, pinned: d.Commit, announce: true, fetched: record})
+		v, err := c.build(ctx, d, op, buildOptions{ref: d.Ref, pinned: d.Commit, announce: true, fetched: record})
 		if err != nil {
 			return nil, err
 		}
@@ -53,10 +54,11 @@ func (c *Controller) handleCreate(ctx context.Context, op domain.Operation) (any
 	return nil, c.startAndWait(ctx, d)
 }
 
-// version is one build of a deployment: a commit, the settings from its
-// recipe, and the image built from it. Update checkpoints record versions as
-// JSON.
+// version is one build of a deployment: a commit or upload, the settings from
+// its recipe, and the image built from it. Update checkpoints record versions
+// as JSON.
 type version struct {
+	Source        string            `json:"source,omitempty"`
 	Ref           string            `json:"ref"`
 	Commit        string            `json:"commit"`
 	Image         string            `json:"image"`
@@ -67,16 +69,17 @@ type version struct {
 }
 
 func versionOf(d domain.Deployment) version {
-	return version{Ref: d.Ref, Commit: d.Commit, Image: d.Image, Port: d.Port, HealthPath: d.HealthPath, HealthTimeout: d.HealthTimeout, Env: d.Env}
+	return version{Source: d.Source, Ref: d.Ref, Commit: d.Commit, Image: d.Image, Port: d.Port, HealthPath: d.HealthPath, HealthTimeout: d.HealthTimeout, Env: d.Env}
 }
 
 // apply makes v the deployment's current version.
 func (v version) apply(d *domain.Deployment) {
-	d.Ref, d.Commit, d.Image = v.Ref, v.Commit, v.Image
+	d.Source, d.Ref, d.Commit, d.Image = v.Source, v.Ref, v.Commit, v.Image
 	d.Port, d.HealthPath, d.HealthTimeout, d.Env = v.Port, v.HealthPath, v.HealthTimeout, v.Env
 }
 
-// buildOptions selects what build fetches and what it shows meanwhile.
+// buildOptions selects what build fetches from Git and what it shows
+// meanwhile.
 type buildOptions struct {
 	ref    string
 	pinned string // The commit to fetch; the ref's latest when empty.
@@ -88,9 +91,10 @@ type buildOptions struct {
 	fetched func(version) error
 }
 
-// build fetches a commit and builds its image while holding a build slot.
-// It returns the new version without recording it on the deployment.
-func (c *Controller) build(ctx context.Context, d domain.Deployment, o buildOptions) (version, error) {
+// build fetches a commit, or unpacks the operation's upload if it has one, and
+// builds its image while holding a build slot. It returns the new version
+// without recording it on the deployment.
+func (c *Controller) build(ctx context.Context, d domain.Deployment, op domain.Operation, o buildOptions) (version, error) {
 	select {
 	case c.builds <- struct{}{}:
 		defer func() { <-c.builds }()
@@ -113,22 +117,32 @@ func (c *Controller) build(ctx context.Context, d domain.Deployment, o buildOpti
 
 	source := filepath.Join(c.dir(d.ID), "source")
 	defer os.RemoveAll(source)
-	commit, err := c.source.Fetch(ctx, project.Repository, o.ref, o.pinned, source)
+	files := source // Where the files to build are.
+	upload, uploaded, err := c.store.OperationUpload(ctx, op.ID)
 	if err != nil {
 		return version{}, err
 	}
-	if err := normalizePermissions(source); err != nil {
-		return version{}, err
+	v := version{Ref: o.ref}
+	checkRecipe := "check deployer.yaml on " + o.ref + "; run deployer validate in the repository"
+	if uploaded {
+		v.Source, v.Ref = domain.SourceUpload, domain.UploadRef
+		checkRecipe = "check deployer.yaml in the folder you uploaded; run deployer validate FOLDER"
+		v.Commit, files = upload.Digest, c.uploadContent(upload)
+	} else {
+		if v.Commit, err = c.source.Fetch(ctx, project.Repository, o.ref, o.pinned, source); err != nil {
+			return version{}, err
+		}
+		if err := normalizePermissions(source); err != nil {
+			return version{}, err
+		}
 	}
-	recipe, err := config.LoadRecipe(source)
+	recipe, err := config.LoadRecipe(files)
 	if err != nil {
 		return version{}, domain.Errorf(domain.CodeInvalidRecipe, "%v", err).
-			WithHint("check deployer.yaml on %s; run deployer validate in the repository", o.ref)
+			WithHint("%s", checkRecipe)
 	}
-	v := version{
-		Ref: o.ref, Commit: commit, Port: recipe.HTTP.Port, HealthPath: recipe.HTTP.Healthcheck.Path,
-		HealthTimeout: recipe.HTTP.Healthcheck.Timeout.D(), Env: recipe.Environment,
-	}
+	v.Port, v.HealthPath = recipe.HTTP.Port, recipe.HTTP.Healthcheck.Path
+	v.HealthTimeout, v.Env = recipe.HTTP.Healthcheck.Timeout.D(), recipe.Environment
 	if o.fetched != nil {
 		if err := o.fetched(v); err != nil {
 			return v, err
@@ -140,10 +154,10 @@ func (c *Controller) build(ctx context.Context, d domain.Deployment, o buildOpti
 		return v, err
 	}
 	defer logFile.Close()
-	fmt.Fprintf(logFile, "Building %s at %s\n", o.ref, commit)
+	fmt.Fprintf(logFile, "Building %s at %s\n", v.Ref, v.Commit)
 	buildCtx, cancel := context.WithTimeout(ctx, c.cfg.Deployments.BuildTimeout.D())
 	defer cancel()
-	image, err := c.runtime.Build(buildCtx, container.BuildSpec{DeploymentID: d.ID, Dockerfile: recipe.Dockerfile, Context: recipe.Context, Static: recipe.Static},
+	image, err := c.runtime.Build(buildCtx, container.BuildSpec{DeploymentID: d.ID, Version: v.Commit, Dockerfile: recipe.Dockerfile, Context: recipe.Context, Static: recipe.Static},
 		&execx.LimitedWriter{W: logFile, N: maxBuildLog})
 	switch {
 	case errors.Is(buildCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
@@ -158,7 +172,7 @@ func (c *Controller) build(ctx context.Context, d domain.Deployment, o buildOpti
 	return v, nil
 }
 
-// errUnchanged ends an update whose ref still points at the running commit.
+// errUnchanged ends an update to the version that is running already.
 var errUnchanged = errors.New("unchanged")
 
 // updatePlan is recorded on an update operation once the new version is
@@ -175,12 +189,12 @@ type updatePlan struct {
 	Failure *domain.Error `json:"failure,omitempty"`
 }
 
-// handleUpdate moves a deployment to the latest commit of its ref, or of the
-// ref in the request. A running deployment keeps serving while the new
-// version builds. Its container is then replaced, and if the new version
-// doesn't become healthy, the previous one is started again. Other
-// deployments are rebuilt and started like new ones. The name, URL, and
-// lifetime stay the same.
+// handleUpdate moves a deployment to the latest commit of its ref, or to the
+// ref or upload in the request. A running deployment keeps serving while the
+// new version builds. Its container is then replaced, and if the new version
+// doesn't become healthy, the previous one is started again. Other deployments
+// are rebuilt and started like new ones. The name, URL, and lifetime stay the
+// same.
 func (c *Controller) handleUpdate(ctx context.Context, op domain.Operation) (any, error) {
 	d, err := c.store.GetDeployment(ctx, op.DeploymentID)
 	if err != nil || d.State == domain.StateDestroyed {
@@ -217,9 +231,9 @@ func (c *Controller) handleUpdate(ctx context.Context, op domain.Operation) (any
 		}
 	}
 	result := domain.UpdateResult{PreviousCommit: d.Commit}
-	next, err := c.build(ctx, d, buildOptions{ref: cmp.Or(req.Ref, d.Ref), announce: !serving, fetched: func(v version) error {
+	next, err := c.build(ctx, d, op, buildOptions{ref: cmp.Or(req.Ref, d.Ref), announce: !serving, fetched: func(v version) error {
 		result.Commit = v.Commit
-		if serving && v.Commit == d.Commit && v.Ref == d.Ref {
+		if serving && v.Commit == d.Commit && v.Ref == d.Ref && v.Source == d.Source {
 			return errUnchanged
 		}
 		return nil
@@ -227,7 +241,11 @@ func (c *Controller) handleUpdate(ctx context.Context, op domain.Operation) (any
 	switch {
 	case errors.Is(err, errUnchanged):
 		// Queueing the update cleared the log; say why it stays short.
-		os.WriteFile(c.buildLog(d.ID), fmt.Appendf(nil, "%s still points at %s; nothing was rebuilt\n", d.Ref, d.Commit), 0o600)
+		why := fmt.Sprintf("%s still points at %s", d.Ref, d.Commit)
+		if d.Uploaded() {
+			why = "The uploaded folder has not changed since " + d.Commit
+		}
+		os.WriteFile(c.buildLog(d.ID), []byte(why+"; nothing was rebuilt\n"), 0o600)
 		return result, nil
 	case err != nil && serving && ctx.Err() == nil:
 		return nil, keptPrevious(err, d.Name, d.Commit, false)

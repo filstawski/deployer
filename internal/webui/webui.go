@@ -1,6 +1,7 @@
 // Package webui renders the small standalone HTML pages Deployer serves to
-// browsers: preview status pages and the GitHub connection flow. A page is one
-// file that loads nothing from outside; see brand/README.md for its look.
+// browsers: preview status pages, the GitHub connection flow, and the page of
+// a folder of files. A page is one file that loads nothing from outside; see
+// brand/README.md for its look.
 package webui
 
 import (
@@ -61,6 +62,10 @@ var (
 	pageHTML string
 	//go:embed assets/page.css
 	pageCSS string
+	//go:embed assets/base.css
+	baseCSS string
+	//go:embed assets/footer.html
+	footerHTML string
 	//go:embed assets/favicon.svg
 	faviconSVG string
 	// The headline typeface, Overpass 800, cut down to ASCII. Its license is in
@@ -68,9 +73,10 @@ var (
 	//go:embed assets/overpass-800.woff2
 	headlineFont []byte
 
-	page  = template.Must(template.New("page").Parse(pageHTML))
-	style = template.CSS("@font-face{font-family:Overpass;font-weight:800;src:url(data:font/woff2;base64," +
-		base64.StdEncoding.EncodeToString(headlineFont) + ") format(\"woff2\")}\n" + pageCSS)
+	page         = template.Must(template.New("page").Parse(pageHTML + footerHTML))
+	style        = headlineFace + template.CSS(baseCSS+pageCSS)
+	headlineFace = template.CSS("@font-face{font-family:Overpass;font-weight:800;src:url(data:font/woff2;base64," +
+		base64.StdEncoding.EncodeToString(headlineFont) + ") format(\"woff2\")}\n")
 )
 
 // Render writes p as a complete HTML document.

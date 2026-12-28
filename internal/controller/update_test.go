@@ -226,7 +226,7 @@ func (h *harness) plannedUpdate(d domain.Deployment, failure *domain.Error) (dom
 	h.t.Helper()
 	ctx := context.Background()
 	commit := h.source.Push(d.Ref)
-	next, err := h.ctrl.build(ctx, d, buildOptions{ref: d.Ref})
+	next, err := h.ctrl.build(ctx, d, domain.Operation{}, buildOptions{ref: d.Ref})
 	if err != nil {
 		h.t.Fatal(err)
 	}

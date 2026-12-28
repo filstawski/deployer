@@ -15,6 +15,7 @@ import io.github.filstawski.deployer.model.lifetimeOptions
 import io.github.filstawski.deployer.model.nameProblem
 import io.github.filstawski.deployer.model.runEach
 import io.github.filstawski.deployer.model.suggestName
+import io.github.filstawski.deployer.model.uploaded
 import java.time.Instant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -85,7 +86,7 @@ data class NewDeploymentState(
      * previews can't be updated, so they don't count.
      */
     fun matchFor(branch: String): Deployment? = live.firstOrNull { d ->
-        d.projectId == project?.id && d.ref == branch && d.state != State.Expired && d.expiresAt?.isAfter(now) != false
+        d.projectId == project?.id && !d.uploaded && d.ref == branch && d.state != State.Expired && d.expiresAt?.isAfter(now) != false
     }
 
     /** The single chosen branch's preview, if it has one. */
@@ -156,7 +157,8 @@ class NewDeploymentViewModel(
                         val s = status.await()
                         it.copy(
                             status = s,
-                            projects = projects.await().sortedBy { p -> p.name },
+                            // The others hold folders uploaded from a computer, and have no branches.
+                            projects = projects.await().filter { p -> p.repository.isNotEmpty() }.sortedBy { p -> p.name },
                             live = live.await(),
                             loaded = true,
                             error = null,

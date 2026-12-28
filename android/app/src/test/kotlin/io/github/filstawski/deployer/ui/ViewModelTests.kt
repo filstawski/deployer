@@ -298,7 +298,7 @@ class ViewModelTests {
         val vm = keep(DeploymentViewModel(t.api, "feat-checkout", pollMillis = 10))
         visible(vm) {
             vm.update()
-            assertEquals("feat-checkout is already at the latest commit", vm.state.await { it.message != null }.message)
+            assertEquals("feat-checkout is already up to date", vm.state.await { it.message != null }.message)
         }
     }
 
@@ -356,6 +356,7 @@ class ViewModelTests {
         // The first project is open, and no branch is chosen before somebody does.
         val ready = vm.state.await { it.branches.isNotEmpty() }
         assertEquals("storefront", ready.project?.name)
+        assertEquals("projects without a repository have no branches to deploy", listOf("storefront"), ready.projects.map { it.name })
         assertEquals(emptyList<String>(), ready.selected)
         assertFalse(ready.canSubmit)
         assertEquals(86_400L, ready.lifetime?.duration?.inWholeSeconds)
@@ -457,11 +458,11 @@ class ViewModelTests {
         assertFalse(vm.state.value.canSubmit)
     }
 
-    /** The deployments fixture with fix-cart-total running too, ending [fixExpires]. */
+    /** The branches of the deployments fixture, with fix-cart-total running too, ending [fixExpires]. */
     private fun twoRunning(fixExpires: String = "2026-10-29T14:25:00Z") = fixture("deployments.json").replace(
         "\"state\": \"building\",",
         "\"state\": \"running\", \"image\": \"sha256:b\", \"ready_at\": \"2026-10-28T14:25:00Z\", \"expires_at\": \"$fixExpires\",",
-    )
+    ).replace(Regex(""",\s*\{\s*"id": "dep_u4r8t2y6zxcv"[^}]*\}"""), "")
 
     private fun DeploymentsViewModel.selectAllLoaded() = runBlocking {
         state.await { it.deployments.isNotEmpty() }

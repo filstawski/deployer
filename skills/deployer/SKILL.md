@@ -1,14 +1,15 @@
 ---
 name: deployer
-description: Deploy Git branches as temporary preview environments with the Deployer CLI (`deployer`). Use when asked to deploy a branch or pull request for review, share a preview URL, prepare a project for Deployer (deployer.yaml, and a Dockerfile unless it is plain HTML), check, extend, stop, or remove previews, or debug a preview whose build or health check failed.
+description: Deploy Git branches or local folders as temporary preview environments with the Deployer CLI (`deployer`). Use when asked to deploy a branch, a pull request, or a folder of files such as an HTML page or a built site for review, share videos, images, or documents (also as a zip file) at a link, share a preview URL, prepare a project for Deployer (deployer.yaml, and a Dockerfile unless it is plain HTML), check, extend, stop, or remove previews, or debug a preview whose build or health check failed.
 ---
 
 # Deployer
 
-Deployer turns a pushed Git branch into an isolated preview at
-`https://NAME.<domain>` on the team's own server, and removes it when its
-lifetime ends. You drive it with the `deployer` CLI. The server builds what is
-pushed to the Git host, never your local files.
+Deployer turns a pushed Git branch, or a local folder, into an isolated preview
+at `https://NAME.<domain>` on the team's own server, and removes it when its
+lifetime ends. You drive it with the `deployer` CLI. For a branch, the server
+builds what is pushed to the Git host, never your local files. To deploy local
+files, pass their folder: `deployer deploy ./FOLDER --json`.
 
 Read the reference that matches the task:
 
@@ -45,6 +46,8 @@ so on. They match the installed version.
 - **Lifetimes start when the app is ready.** Visits never extend them. The
   server caps lifetimes: see `deployments.max_ttl_seconds` in `deployer status --json`.
 - **Only manage previews you created**, unless the user asks otherwise.
+- **Previews have no password.** Anyone with the URL can see them. Look at what a
+  folder holds before you upload it, and don't upload private files.
 - **Never put secrets in `deployer.yaml`**; it is committed to the repository.
 - **Leave server administration to people.** `deployer server ...`, `deployer token ...`,
   and `deployer github setup` need an administrator; don't run them unless asked.
@@ -105,7 +108,41 @@ Everything else needs these essentials:
       timeout: 90s
   ```
 
-## 3. Push, then deploy
+## 3. Deploy
+
+Deploy the **branch** when the project is on a Git host and its work is pushed or
+may be. Deploy the **folder** when there is no repository, when the work shouldn't
+be committed or pushed yet, or for files you generated. If the user says which,
+do that.
+
+### A folder
+
+```sh
+deployer deploy ./my-site --name NAME --ttl 1d --idempotency-key TASK-NAME --json
+```
+
+- Write the folder as a path, such as `./dist` or `.`. A plain word names a project.
+- A folder with an `index.html` needs no `deployer.yaml`. For a site that has to be
+  built, build it and deploy the output: `./dist`. Other apps need the recipe from
+  step 2, but nothing has to be committed.
+- A zip file works like the folder in it: `./site.zip`. Don't unpack it first.
+- **Videos, images, documents, and archives** need no `index.html`. Without one, the
+  preview is a page that plays or lists them, with download links. A single file
+  works too: `./film.mp4`. Files of other types, such as source code, are refused.
+- **Large uploads** take a while. Don't set a short limit on the command: a line on
+  stderr reports the progress every 30 seconds. If it is interrupted, run the same
+  command again within 24 hours, and it continues. `uploads.max_size` in
+  `deployer status --json` is the most the server accepts, in bytes.
+- Files that `.gitignore` excludes, `node_modules`, and `.env` files stay behind.
+  stderr names an `.env` file that was left out.
+- The project is chosen or created automatically. With a project-scoped token, name
+  it: `deployer deploy PROJECT ./dist --json`.
+- After changing the files, `deployer update NAME --json` uploads the folder again.
+  On another computer, add the folder: `deployer update NAME ./my-site --json`.
+
+The result and the other flags are as below.
+
+### A branch
 
 Commit and push the branch first: `git push -u origin BRANCH`. The server never
 sees uncommitted or unpushed work; the CLI warns about it on stderr. Then:
@@ -154,7 +191,7 @@ and a new push.
 
 | Task | Command |
 | --- | --- |
-| Show newly pushed commits | `deployer update NAME --json` |
+| Show newly pushed commits, or a changed folder | `deployer update NAME --json` |
 | Move a preview to another branch | `deployer update NAME --ref BRANCH --json` |
 | List previews | `deployer list --json` (add `--project NAME`) |
 | One preview, with its last error | `deployer inspect NAME --json` |
@@ -166,7 +203,8 @@ and a new push.
 | Remove it now | `deployer destroy NAME --yes --json` |
 
 `update` prints the same shape as `deploy`. `operation.result.changed` is `false`
-when the branch had no new commits, and nothing was rebuilt. If the new version
+when the branch had no new commits, or the folder no changes, and nothing was
+rebuilt. If the new version
 fails, the error message ends with `NAME still runs COMMIT`: the previous
 version keeps serving, so fix the code, push, and update again.
 

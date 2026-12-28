@@ -11,8 +11,9 @@ planned features are meant to behave, so that they fit what exists. The
   reason it doesn't. The URL is reserved up front and explains itself while the
   app isn't ready.
 - **Exact and repeatable.** A deployment runs one commit, resolved when it is
-  built. Later pushes don't change it. Deploying again creates a new
-  deployment; moving an existing one to newer commits is an explicit update.
+  built, or one upload. Later pushes and edits don't change it. Deploying again
+  creates a new deployment; moving an existing one to newer commits is an
+  explicit update.
 - **Temporary by default.** Everything has a lifetime and is removed afterwards.
   Lifetimes start at readiness, so slow builds don't use them up. Traffic never
   extends them.
@@ -38,7 +39,8 @@ These terms should keep their meaning as features are added:
 | Stop / start | The owner takes a preview offline, or back online. It doesn't wake on visits. |
 | Sleep / wake *(planned)* | Automatic idle stop, and starting again on the next visit. |
 | Extend | Add to the lifetime, up to the server's maximum. Revives an expired preview. |
-| Update | Move a preview to newer commits, keeping its name, URL, and lifetime. |
+| Upload | Files from a computer, deployed instead of a commit. Identified by a fingerprint of its content. |
+| Update | Move a preview to newer commits or files, keeping its name, URL, and lifetime. |
 | Retention | How long stopped, expired, and failed previews keep their resources. |
 | Destroy | Remove everything and release the name. Not reversible. |
 

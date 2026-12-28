@@ -57,9 +57,20 @@ func (a *app) completeProjects(cmd *cobra.Command, args []string, _ string) ([]c
 	}
 	out := make([]cobra.Completion, len(projects))
 	for n, p := range projects {
-		out[n] = cobra.CompletionWithDesc(p.Name, p.Repository)
+		out[n] = cobra.CompletionWithDesc(p.Name, repositoryOf(p))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp
+}
+
+// orFolder lets the shell complete a folder or file once an argument is written
+// as a path, and otherwise completes names.
+func orFolder(names cobra.CompletionFunc) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, typed string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if isPath(typed) {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
+		return names(cmd, args, typed)
+	}
 }
 
 // completeBranches completes --ref with the repository's pushed branches.
