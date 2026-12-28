@@ -1,5 +1,8 @@
 package io.github.filstawski.deployer.api
 
+import io.github.filstawski.deployer.model.canUpdate
+import io.github.filstawski.deployer.model.origin
+import io.github.filstawski.deployer.model.uploaded
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
@@ -31,9 +34,12 @@ class DeployerApiTest {
         assertTrue(status.token.canWrite)
 
         val list = t.api.deployments()
-        assertEquals(listOf(State.Running, State.Building, State.Failed), list.map { it.state })
+        assertEquals(listOf(State.Running, State.Building, State.Failed, State.Running), list.map { it.state })
         assertEquals("HEALTHCHECK_FAILED", list[2].error?.code)
         assertNull(list[1].expiresAt)
+        assertEquals(listOf(false, false, false, true), list.map { it.uploaded })
+        assertEquals("uploaded folder", list[3].origin)
+        assertFalse("the phone doesn't have the folder", list[3].canUpdate)
 
         val d = t.api.deployment("feat-checkout")
         assertEquals(Instant.parse("2026-10-29T13:02:00Z"), d.expiresAt)
@@ -96,7 +102,7 @@ class DeployerApiTest {
 
     @Test fun retriesGatewayErrorsForSafeRequests() = runBlocking {
         t.enqueue(json("{}", code = 503).newBuilder().body("<html>busy</html>").build(), json(fixture("deployments.json")))
-        assertEquals(3, t.api.deployments().size)
+        assertEquals(4, t.api.deployments().size)
         assertEquals(2, t.server.requestCount)
     }
 

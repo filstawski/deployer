@@ -57,6 +57,9 @@ type Deps struct {
 	Log     *slog.Logger
 	// ProbeInterval is the pause between health checks; tests shorten it.
 	ProbeInterval time.Duration
+	// FreeSpace returns the bytes that can still be written to a folder's
+	// disk; tests replace it.
+	FreeSpace func(dir string) (int64, error)
 }
 
 // Controller implements the deployment lifecycle. Create one with New and
@@ -71,8 +74,10 @@ type Controller struct {
 	queue   Queue
 
 	builds        chan struct{} // Semaphore bounding concurrent builds.
-	locks         sync.Map      // Deployment ID → *sync.Mutex; see lock.
+	locks         sync.Map      // Deployment or upload ID → *sync.Mutex; see lock.
 	publishMu     sync.Mutex
+	uploadsMu     sync.Mutex // Keeps new uploads from being pruned.
+	freeSpace     func(dir string) (int64, error)
 	probeInterval time.Duration
 	lastPrune     time.Time
 }
@@ -82,10 +87,13 @@ func New(d Deps) *Controller {
 	if d.ProbeInterval <= 0 {
 		d.ProbeInterval = 500 * time.Millisecond
 	}
+	if d.FreeSpace == nil {
+		d.FreeSpace = freeSpace
+	}
 	return &Controller{
 		store: d.Store, cfg: d.Config, runtime: d.Runtime, router: d.Router, source: d.Source, log: d.Log,
 		builds:        make(chan struct{}, d.Config.Deployments.BuildConcurrency),
-		probeInterval: d.ProbeInterval,
+		probeInterval: d.ProbeInterval, freeSpace: d.FreeSpace,
 	}
 }
 
@@ -103,9 +111,10 @@ func (c *Controller) Register(d *operations.Dispatcher) {
 
 // lock returns a deployment's mutex. Operation handlers hold it while they
 // run, and the reconciler acts on a deployment only while holding it, so the
-// two never change the same deployment at the same time.
-func (c *Controller) lock(deploymentID string) *sync.Mutex {
-	m, _ := c.locks.LoadOrStore(deploymentID, &sync.Mutex{})
+// two never change the same deployment at the same time. Uploads are locked
+// while they are added to.
+func (c *Controller) lock(id string) *sync.Mutex {
+	m, _ := c.locks.LoadOrStore(id, &sync.Mutex{})
 	return m.(*sync.Mutex)
 }
 

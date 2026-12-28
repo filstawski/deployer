@@ -51,6 +51,8 @@ type request struct {
 	*http.Request
 	token domain.Token
 	id    string
+	// control adjusts the deadlines of requests that take longer than most.
+	control *http.ResponseController
 }
 
 // handler returns a status code and response data, or an error.
@@ -60,7 +62,7 @@ type handler func(r *request) (int, any, error)
 // scope admits any valid token; the handler then checks access itself.
 func (s *Server) handle(pattern string, scope domain.Scope, h handler) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		req := &request{Request: r, id: requestID(r)}
+		req := &request{Request: r, id: requestID(r), control: http.NewResponseController(w)}
 		token, err := s.authenticate(r)
 		if err == nil && scope != "" && !token.Has(scope) {
 			err = domain.Errorf(domain.CodeForbidden, "this token lacks the %s scope", scope)
@@ -123,6 +125,9 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (s *Server) authenticate(r *http.Request) (domain.Token, error) {
 	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

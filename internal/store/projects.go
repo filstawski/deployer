@@ -8,19 +8,23 @@ import (
 
 const projectColumns = "id, name, repository, created_at"
 
-// CreateProject registers a repository. With an idempotency key, repeating
+// CreateProject registers a project, with a repository or, if req has none, for
+// uploads only. With an idempotency key, repeating
 // the same request returns the original project.
 func (s *Store) CreateProject(ctx context.Context, actor string, req domain.CreateProjectRequest, idempotencyKey string) (domain.Project, error) {
 	if err := domain.ValidateProjectName(req.Name); err != nil {
 		return domain.Project{}, err
 	}
-	repo, err := domain.NormalizeRepository(req.Repository)
-	if err != nil {
-		return domain.Project{}, err
+	var repo string
+	if req.Repository != "" {
+		var err error
+		if repo, err = domain.NormalizeRepository(req.Repository); err != nil {
+			return domain.Project{}, err
+		}
 	}
 	hash := RequestHash("project.create", req.Name, repo)
 	var p domain.Project
-	err = s.Tx(ctx, func(tx *Tx) error {
+	err := s.Tx(ctx, func(tx *Tx) error {
 		if id, found, err := tx.Idempotent(actor, idempotencyKey, hash); found || err != nil {
 			if err == nil {
 				p, err = tx.Project(id)
@@ -101,6 +105,7 @@ func (s *Store) DeleteProject(ctx context.Context, id, actor string) error {
 		for _, q := range []string{
 			"DELETE FROM idempotency_keys WHERE resource_id = ?1 OR resource_id IN (SELECT id FROM operations WHERE project_id = ?1)",
 			"DELETE FROM operations WHERE project_id = ?1",
+			"DELETE FROM uploads WHERE project_id = ?1",
 			"DELETE FROM deployments WHERE project_id = ?1",
 			"DELETE FROM projects WHERE id = ?1",
 		} {

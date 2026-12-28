@@ -84,7 +84,8 @@ and what is gone fades out. Only work in progress loops. For people who ask for
 reduced motion, things fade but don't move.
 
 Every page ends with "Made with Deployer", the small emblem, and a link to the
-repository.
+repository. So does the page that shows uploaded videos and files. It has no large
+emblem, because the files are what visitors came for.
 
 ## Colors
 

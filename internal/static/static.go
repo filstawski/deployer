@@ -17,10 +17,23 @@ import (
 	"strings"
 )
 
+// types are common on the web, but not known to Go by itself. The container has
+// no system-wide list to fall back on, and browsers don't play or open every
+// file whose type they have to guess.
+var types = map[string]string{
+	".webmanifest": "application/manifest+json",
+	".mp4":         "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".ogv": "video/ogg",
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac",
+	".bmp": "image/bmp", ".ico": "image/x-icon", ".heic": "image/heic", ".tif": "image/tiff", ".tiff": "image/tiff",
+	".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".vtt": "text/vtt; charset=utf-8",
+	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
+	".zip": "application/zip", ".glb": "model/gltf-binary",
+}
+
 func init() {
-	// The one common web type that Go doesn't know by itself. The container
-	// has no system-wide list of types to fall back on.
-	mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	for extension, name := range types {
+		mime.AddExtensionType(extension, name)
+	}
 }
 
 // Handler serves the files in root the way static hosts usually do:

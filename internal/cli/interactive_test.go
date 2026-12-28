@@ -273,6 +273,13 @@ func (h *harness) live(args ...string) result {
 	}, args...)
 }
 
+// unwrapped is what a screen says, without colors and wherever its lines break.
+// Panels wrap at the width of the terminal, so a temporary folder with a longer
+// or shorter path moves the breaks.
+func unwrapped(screen string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(screen), "│", " ")), " ")
+}
+
 func TestLiveProgress(t *testing.T) {
 	h := newHarness(t)
 	h.login()

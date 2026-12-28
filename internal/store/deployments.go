@@ -10,7 +10,7 @@ import (
 	"github.com/filstawski/deployer/internal/domain"
 )
 
-const deploymentColumns = `d.id, d.project_id, p.name, d.name, d.ref, d.commit_sha, d.state, d.error_code, d.error_message, d.error_hint,
+const deploymentColumns = `d.id, d.project_id, p.name, d.name, d.source, d.ref, d.commit_sha, d.state, d.error_code, d.error_message, d.error_hint,
 	d.image, d.port, d.health_path, d.health_timeout_ms, d.env, d.ttl_seconds, d.created_by, d.created_at,
 	d.updated_at, d.ready_at, d.expires_at, d.purge_at, d.operation_id`
 
@@ -79,9 +79,9 @@ func (t *Tx) CountLiveDeployments() (int, error) {
 // live deployment already uses the name.
 func (t *Tx) InsertDeployment(d domain.Deployment) error {
 	env, _ := json.Marshal(d.Env)
-	_, err := t.q.ExecContext(t.ctx, `INSERT INTO deployments (id, project_id, name, ref, state, ttl_seconds, env, created_by, created_at, updated_at, operation_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, d.ProjectID, d.Name, d.Ref, d.State, d.TTLSeconds, string(env), d.CreatedBy, ms(d.CreatedAt), ms(d.UpdatedAt), d.OperationID)
+	_, err := t.q.ExecContext(t.ctx, `INSERT INTO deployments (id, project_id, name, source, ref, state, ttl_seconds, env, created_by, created_at, updated_at, operation_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, d.ProjectID, d.Name, d.Source, d.Ref, d.State, d.TTLSeconds, string(env), d.CreatedBy, ms(d.CreatedAt), ms(d.UpdatedAt), d.OperationID)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: deployments.name") {
 		return domain.Errorf(domain.CodeNameTaken, "a live deployment is already named %q", d.Name).
 			WithHint("choose another --name, or destroy the existing deployment")
@@ -115,10 +115,10 @@ func saveDeployment(ctx context.Context, q querier, d domain.Deployment, now tim
 	if d.Error != nil {
 		code, message, hint = string(d.Error.Code), d.Error.Message, d.Error.Hint
 	}
-	_, err := q.ExecContext(ctx, `UPDATE deployments SET ref = ?, commit_sha = ?, state = ?, error_code = ?, error_message = ?, error_hint = ?, image = ?, port = ?,
+	_, err := q.ExecContext(ctx, `UPDATE deployments SET source = ?, ref = ?, commit_sha = ?, state = ?, error_code = ?, error_message = ?, error_hint = ?, image = ?, port = ?,
 		health_path = ?, health_timeout_ms = ?, env = ?, ttl_seconds = ?, updated_at = ?, ready_at = ?, expires_at = ?, purge_at = ?, operation_id = ?
 		WHERE id = ?`,
-		d.Ref, d.Commit, d.State, code, message, hint, d.Image, d.Port, d.HealthPath, d.HealthTimeout.Milliseconds(), string(env), d.TTLSeconds,
+		d.Source, d.Ref, d.Commit, d.State, code, message, hint, d.Image, d.Port, d.HealthPath, d.HealthTimeout.Milliseconds(), string(env), d.TTLSeconds,
 		ms(now), msOrNil(d.ReadyAt), msOrNil(d.ExpiresAt), msOrNil(d.PurgeAt), d.OperationID, d.ID)
 	return err
 }
@@ -128,7 +128,7 @@ func scanDeployment(row scanner) (domain.Deployment, error) {
 	var code, message, hint, env string
 	var timeoutMS, created, updated int64
 	var ready, expires, purge sql.NullInt64
-	err := row.Scan(&d.ID, &d.ProjectID, &d.Project, &d.Name, &d.Ref, &d.Commit, &d.State, &code, &message, &hint,
+	err := row.Scan(&d.ID, &d.ProjectID, &d.Project, &d.Name, &d.Source, &d.Ref, &d.Commit, &d.State, &code, &message, &hint,
 		&d.Image, &d.Port, &d.HealthPath, &timeoutMS, &env, &d.TTLSeconds, &d.CreatedBy, &created,
 		&updated, &ready, &expires, &purge, &d.OperationID)
 	if err != nil {

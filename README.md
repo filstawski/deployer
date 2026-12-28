@@ -66,6 +66,10 @@ predictable, scriptable way to put a branch online.
 - **One command.** `deployer deploy` in a repository asks which branch, what
   name, and for how long, with sensible answers already filled in. The project is
   registered on first use. Every question also has a flag, for scripts.
+- **Folders too.** `deployer deploy ./my-site` uploads a folder from your
+  computer as it is. It needs no Git, and for plain HTML nothing else either.
+- **Large files.** `deployer deploy ./videos.zip` puts gigabytes of video behind a
+  link, on a page that plays them. An interrupted upload continues where it stopped.
 - **Links that last.** After you push, `deployer update` rebuilds the preview
   at the same URL. The old version serves until the new one is built, and stays
   if the new one fails.
@@ -149,13 +153,22 @@ After you push more commits, `deployer update` brings the same preview up to dat
 
 Private GitHub repositories need a one-time [GitHub connection](docs/github.md).
 
+Without a repository, deploy the folder itself. One with an `index.html` needs no
+preparation:
+
+```sh
+deployer deploy ./my-site      # https://my-site.previews.example.com
+deployer deploy ./videos.zip   # a page that plays the videos in it
+```
+
 ## Everyday commands
 
 | Command | What it does |
 | --- | --- |
 | `deployer` | See all previews, and open, update, stop, extend, or destroy them |
 | `deployer deploy [--ref BRANCH] [--name NAME] [--ttl 3d]` | Deploy a branch as a new preview |
-| `deployer update [NAME]` | Rebuild a preview after you push, keeping its URL |
+| `deployer deploy ./FOLDER` | Deploy a folder, a zip file, or a video from this computer as a new preview |
+| `deployer update [NAME]` | Rebuild a preview after you push or change its folder, keeping its URL |
 | `deployer list` | List previews with their state, expiry, and URL |
 | `deployer inspect NAME` | Show one preview, including why it failed |
 | `deployer logs NAME [--build]` | Show the app's output, or the build log |
@@ -218,7 +231,8 @@ Deployer is young. It currently supports:
 
 - one public HTTP service per preview, built from a Dockerfile, or a folder of
   static files (no Compose, no prebuilt images yet);
-- public HTTPS Git repositories, and private ones on GitHub;
+- public HTTPS Git repositories, private ones on GitHub, and files uploaded
+  from your computer, up to 10 GB at a time unless the server allows more;
 - plain environment variables (no secret store yet), and no outbound network
   access from apps at runtime unless the server enables it;
 - one server.

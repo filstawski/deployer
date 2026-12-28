@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha1"
@@ -181,6 +182,14 @@ func TestEndToEnd(t *testing.T) {
 		}
 		return out
 	}
+	// result decodes what a command prints to stdout, which comes before stderr.
+	result := func(v any, args ...string) {
+		t.Helper()
+		out := deployer(args...)
+		if err := json.NewDecoder(strings.NewReader(out)).Decode(v); err != nil {
+			t.Fatalf("deployer %v: %v\n%s", args, err, out)
+		}
+	}
 	visit := func(host, path string) (int, string) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+cfg.Gateway.Listen+path, nil)
@@ -199,16 +208,16 @@ func TestEndToEnd(t *testing.T) {
 
 	// While building, the reserved hostname shows a progress page.
 	var queued domain.CreateDeploymentResponse
-	json.Unmarshal([]byte(deployer("deploy", "hello", "--ref", "design/a", "--name", "alpha", "--detach")), &queued)
+	result(&queued, "deploy", "hello", "--ref", "design/a", "--name", "alpha", "--detach")
 	if code, body := visit("alpha.e2e.localhost", "/"); code != 503 || !strings.Contains(body, "Preparing your preview") && !strings.Contains(body, "starting") {
 		t.Fatalf("progress page: %d %s", code, body)
 	}
 	deployer("operation", "wait", queued.Operation.ID)
 	var beta domain.CreateDeploymentResponse
-	json.Unmarshal([]byte(deployer("deploy", "hello", "--ref", "design/b", "--name", "beta")), &beta)
+	result(&beta, "deploy", "hello", "--ref", "design/b", "--name", "beta")
 
 	var alpha domain.Deployment
-	json.Unmarshal([]byte(deployer("inspect", "alpha")), &alpha)
+	result(&alpha, "inspect", "alpha")
 	if code, body := visit("alpha.e2e.localhost", "/deep/link?x=1"); code != 200 || !strings.Contains(body, alpha.Commit) || !strings.Contains(body, `"path":"/deep/link"`) {
 		t.Fatalf("alpha: %d %s", code, body)
 	}
@@ -256,7 +265,7 @@ func TestEndToEnd(t *testing.T) {
 	// An update keeps the name and URL, serves the new commit, and removes
 	// the previous image.
 	var updated domain.CreateDeploymentResponse
-	json.Unmarshal([]byte(deployer("update", "alpha", "--ref", "design/c")), &updated)
+	result(&updated, "update", "alpha", "--ref", "design/c")
 	if code, body := visit("alpha.e2e.localhost", "/"); code != 200 || updated.Deployment.Commit == alpha.Commit || !strings.Contains(body, updated.Deployment.Commit) {
 		t.Fatalf("updated alpha: %d %s", code, body)
 	}
@@ -281,7 +290,7 @@ func TestEndToEnd(t *testing.T) {
 
 	// A static site needs no Dockerfile. Only its folder is served.
 	var site domain.CreateDeploymentResponse
-	json.Unmarshal([]byte(deployer("deploy", "hello", "--ref", "site", "--name", "site")), &site)
+	result(&site, "deploy", "hello", "--ref", "site", "--name", "site")
 	for path, want := range map[string]struct {
 		status int
 		body   string
@@ -308,11 +317,94 @@ func TestEndToEnd(t *testing.T) {
 			t.Errorf("site updated to %s: %d %s", next.ref, code, body)
 		}
 	}
-	deployer("destroy", "site", "--yes")
+	// Only the version that is served is kept, and it is no image.
+	versions, err := os.ReadDir(filepath.Join(cfg.StateDir, "sites", site.Deployment.ID))
+	if err != nil || len(versions) != 1 {
+		t.Errorf("stored versions of the static site: %v %v", versions, err)
+	}
 	if left := run(t, nil, "docker", "image", "ls", "--all", "--quiet", "--filter", "label=io.deployer.deployment="+site.Deployment.ID); left != "" {
-		t.Errorf("images of the destroyed static site remain: %s", left)
+		t.Errorf("the static site has images: %s", left)
+	}
+	deployer("destroy", "site", "--yes")
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "sites", site.Deployment.ID)); !os.IsNotExist(err) {
+		t.Errorf("the files of the destroyed static site remain: %v", err)
 	}
 	t.Log("served a static site without a Dockerfile")
+
+	// A folder is deployed from this computer, without a repository. One with
+	// a Dockerfile builds; plain files need no preparation.
+	folder := t.TempDir()
+	page := filepath.Join(folder, "index.html")
+	big := bytes.Repeat([]byte("0123456789abcdef"), 1<<18) // 4 MB
+	os.WriteFile(page, []byte("From a folder"), 0o644)
+	os.WriteFile(filepath.Join(folder, "big.bin"), big, 0o644)
+	os.WriteFile(filepath.Join(folder, ".env"), []byte("SECRET=1"), 0o644)
+	var uploaded, app domain.CreateDeploymentResponse
+	result(&uploaded, "deploy", folder, "--name", "folder")
+	if code, body := visit("folder.e2e.localhost", "/"); code != 200 || body != "From a folder" || !uploaded.Deployment.Uploaded() {
+		t.Errorf("deployed folder: %d %s, %+v", code, body, uploaded.Deployment)
+	}
+	if code, body := visit("folder.e2e.localhost", "/big.bin"); code != 200 || body != string(big) {
+		t.Errorf("large file of a folder: %d, %d bytes", code, len(body))
+	}
+	if code, _ := visit("folder.e2e.localhost", "/.env"); code != 404 {
+		t.Errorf("secrets of a folder: %d", code)
+	}
+	os.WriteFile(page, []byte("Edited"), 0o644)
+	deployer("update", "folder", folder)
+	if code, body := visit("folder.e2e.localhost", "/"); code != 200 || body != "Edited" {
+		t.Errorf("updated folder: %d %s", code, body)
+	}
+	source := filepath.Join(t.TempDir(), "backend")
+	if _, err := (fixtureSource{binary: hello}).Fetch(ctx, "", "main", "", source); err != nil {
+		t.Fatal(err)
+	}
+	result(&app, "deploy", source, "--name", "backend")
+	if code, body := visit("backend.e2e.localhost", "/"); code != 200 || !strings.Contains(body, `"path":"/"`) || app.Deployment.Project != "backend" {
+		t.Errorf("deployed app folder: %d %s, %+v", code, body, app.Deployment)
+	}
+	// A zip file of videos gets a page that plays them. Players ask for parts of
+	// a file.
+	var packed bytes.Buffer
+	z := zip.NewWriter(&packed)
+	for _, name := range []string{"clips/one.mp4", "clips/two.mov"} {
+		w, _ := z.Create(name)
+		w.Write(big)
+	}
+	z.Close()
+	clips := filepath.Join(t.TempDir(), "clips.zip")
+	os.WriteFile(clips, packed.Bytes(), 0o644)
+	deployer("deploy", clips, "--name", "clips")
+	if code, body := visit("clips.e2e.localhost", "/"); code != 200 || !strings.Contains(body, `src="./one.mp4#`) || !strings.Contains(body, `src="./two.mov#`) {
+		t.Errorf("page of videos: %d %s", code, body)
+	}
+	req, _ := http.NewRequest("GET", fmt.Sprintf("http://%s/one.mp4", cfg.Gateway.Listen), nil)
+	req.Host = "clips.e2e.localhost"
+	req.Header.Set("Range", "bytes=4000000-4000015")
+	if resp, err := http.DefaultClient.Do(req); err != nil {
+		t.Error(err)
+	} else {
+		part, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 206 || string(part) != "0123456789abcdef" || resp.Header.Get("Content-Type") != "video/mp4" {
+			t.Errorf("part of a video: %d %q %v", resp.StatusCode, part, resp.Header)
+		}
+	}
+
+	for _, name := range []string{"folder", "backend", "clips"} {
+		deployer("destroy", name, "--yes")
+	}
+	// The reconciler's next pass removes the uploads.
+	for late := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		left, err := os.ReadDir(filepath.Join(cfg.StateDir, "uploads"))
+		if err == nil && len(left) == 0 {
+			break
+		}
+		if time.Now().After(late) {
+			t.Fatalf("uploads remain: %v %v", left, err)
+		}
+	}
+	t.Log("deployed and updated folders without a repository")
 
 	deployer("destroy", "beta", "--yes")
 	if code, body := visit("beta.e2e.localhost", "/"); code != 404 || !strings.Contains(body, "not found") {

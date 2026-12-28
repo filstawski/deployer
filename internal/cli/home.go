@@ -790,7 +790,14 @@ func (h *homeView) actions(d domain.Deployment) []homeAction {
 	if h.tasks[d.ID] == nil && (d.State == domain.StateRunning || d.State == domain.StateStopped || d.State == domain.StateFailed) && !expired {
 		add("u", "", "update", func() tea.Cmd {
 			return h.start(homeTask{verb: "updating", done: "updated", build: true}, func(ctx context.Context, id, key string) (domain.Operation, error) {
-				return h.c.Update(ctx, id, domain.UpdateDeploymentRequest{}, key)
+				if !d.Uploaded() {
+					return h.c.Update(ctx, id, domain.UpdateDeploymentRequest{}, key)
+				}
+				f, err := h.a.folderOf(ctx, d)
+				if err != nil {
+					return domain.Operation{}, err
+				}
+				return h.a.updateFromFolder(ctx, h.c, d, f, key, &work{})
 			})
 		})
 	}

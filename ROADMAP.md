@@ -8,6 +8,9 @@ The [design notes](docs/design.md) describe how planned features should behave.
 - Dockerfile builds of public HTTPS repositories, and of private GitHub
   repositories through a GitHub App
 - Static sites from a folder of files, without a Dockerfile
+- Deploying and updating a folder or zip file straight from a computer, without
+  Git, with uploads of many gigabytes that survive a lost connection
+- Pages that play and list videos, images, and documents
 - An isolated container and network per preview, with resource limits
 - Progress, offline, expired, failed, and not-found pages for visitors
 - Lifetimes that start at readiness; stop, start, extend, and destroy

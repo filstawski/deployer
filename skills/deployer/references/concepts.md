@@ -14,19 +14,19 @@
 
 ## Projects
 
-A project is a registered Git repository with a name, such as `shop`. A
-deployment always belongs to one project. `deployer deploy` inside a repository
-finds the project by its `origin` remote and registers it on first use, which
-needs a token with access to all projects. A project-scoped token can only use
-the projects it was given.
+A project is a registered Git repository with a name, such as `shop`, or just a
+name for files uploaded from a computer. A deployment always belongs to one
+project. `deployer deploy` inside a repository finds the project by its `origin`
+remote and registers it on first use, which needs a token with access to all
+projects. A project-scoped token can only use the projects it was given.
 
 Public repositories need nothing else. Private GitHub repositories need the
 server's GitHub App, which an administrator sets up once.
 
 ## Deployments
 
-A deployment, or preview, runs **one commit** of one project in its own
-container. Pushing to the branch doesn't change it by itself:
+A deployment, or preview, runs **one commit** of one project, or one upload,
+in its own container. Pushing to the branch doesn't change it by itself:
 
 - `deployer update NAME` moves it to the branch's latest commit, keeping its ID,
   name, URL, and lifetime. A running preview keeps serving while the new version

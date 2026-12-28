@@ -24,6 +24,8 @@ type ServerStatus struct {
 	APIURL      string            `json:"api_url,omitempty"`
 	Deployments DeploymentsStatus `json:"deployments"`
 	GitHub      bool              `json:"github_configured"`
+	// Uploads is missing on servers that can't receive folders.
+	Uploads *UploadLimits `json:"uploads,omitempty"`
 	// Token describes the token that made the request.
 	Token Token `json:"token"`
 }
@@ -38,15 +40,19 @@ type DeploymentsStatus struct {
 
 // CreateProjectRequest is the body of POST /v1/projects.
 type CreateProjectRequest struct {
-	Name       string `json:"name"`
-	Repository string `json:"repository"`
+	Name string `json:"name"`
+	// Repository is left out for a project that only takes uploads.
+	Repository string `json:"repository,omitempty"`
 }
 
 // CreateDeploymentRequest is the body of POST /v1/deployments.
 type CreateDeploymentRequest struct {
 	// Project is a project name or ID.
 	Project string `json:"project"`
-	Ref     string `json:"ref"`
+	// Ref is a branch or commit to deploy from the project's repository.
+	Ref string `json:"ref,omitempty"`
+	// Upload is the ID of an uploaded folder to deploy instead of a ref.
+	Upload string `json:"upload,omitempty"`
 	// Name is the preview's subdomain label; generated when empty.
 	Name string `json:"name,omitempty"`
 	// TTLSeconds is the lifetime after readiness; the server default when 0.
@@ -66,6 +72,9 @@ type UpdateDeploymentRequest struct {
 	// Ref moves the deployment to another branch or commit; the deployment's
 	// own ref when empty.
 	Ref string `json:"ref,omitempty"`
+	// Upload is the ID of an uploaded folder to deploy instead of a ref. A
+	// deployment that was uploaded can only be updated by naming one of them.
+	Upload string `json:"upload,omitempty"`
 }
 
 // ExtendRequest is the body of POST /v1/deployments/{id}/extend.

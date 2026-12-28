@@ -8,6 +8,7 @@ const (
 	PrefixDeployment   = "dep"
 	PrefixOperation    = "op"
 	PrefixToken        = "tok"
+	PrefixUpload       = "upl"
 	PrefixRequest      = "req"
 	PrefixInstallation = "inst"
 )

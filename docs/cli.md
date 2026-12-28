@@ -125,12 +125,15 @@ deployer deploy                                  # current repository and branch
 deployer deploy --ref design/a --name design-a   # pick the branch and the name
 deployer deploy shop --ref main --ttl 3d         # name the project explicitly
 deployer deploy --ref 7d63b83b6f7e029c4be79244204d87c9ef71a460
+deployer deploy ./my-site                        # a folder on this computer
+deployer deploy ./videos.zip                     # or a zip file
 ```
 
 Inside a Git repository, `deploy` finds the project whose repository matches the
 `origin` remote and registers one if there is none. It deploys the current
 branch unless you pass `--ref`. The server fetches the branch from the Git host,
-so the CLI warns when you have unpushed commits or uncommitted changes.
+so the CLI warns when you have unpushed commits or uncommitted changes. To deploy
+files that aren't pushed, [deploy the folder](#deploying-a-folder).
 
 | Flag | Meaning |
 | --- | --- |
@@ -159,6 +162,83 @@ What happens after `deploy`:
 If a step fails, the deployment ends **failed** and `deploy` prints the error
 with a hint. `deployer inspect NAME` shows it later.
 
+### Deploying a folder
+
+With a folder, `deploy` uploads the files on this computer instead of building
+what is pushed. It needs no Git and no connection to GitHub:
+
+```sh
+deployer deploy ./my-site
+deployer deploy .                      # the current folder
+deployer deploy shop ./dist --name demo
+```
+
+Write the folder as a path: `deployer deploy dist` means a project named `dist`.
+
+**What it needs.** A folder with an `index.html`, or with one in `public`,
+`site`, or `www`, is served as a website as it is. One with only videos, images,
+and other documents gets [a page that shows them](#videos-and-other-files).
+Anything else needs a [`deployer.yaml`](projects.md). If your site has to be built, build it and deploy
+the result: `npm run build && deployer deploy ./dist`.
+
+**What is uploaded.** Everything in the folder, except what these rules leave
+out. With `source.static` in `deployer.yaml`, only that folder is uploaded.
+
+- What `.gitignore` files exclude stays here, whether or not the folder is a
+  repository. If Git ignores the folder you name, as it usually does `dist`, it
+  is uploaded all the same.
+- `node_modules`, `.git`, and `.env` files stay here, unless Git tracks them. The
+  CLI says when it left out an `.env` file. `.env.example` is uploaded.
+- Links that lead out of the folder are left out, with a warning.
+
+A folder can hold 50,000 files and 10 GB, unless the server's administrator
+[set another limit](installation.md#uploads). **Previews have no password**, so
+anyone with the URL can see what you upload.
+
+**The address.** At a terminal, the form suggests the folder's name, so
+`./my-site` becomes `https://my-site.previews.example.com`, or `my-site-2` if
+that is taken. `--name` sets it exactly. Without a terminal and without `--name`,
+a random ending is added, as in `my-site-k7m2q`.
+
+**The project.** A folder in a repository whose project is registered, or can be,
+belongs to that project. Any other gets a project with its own name, created on
+first use; for `dist`, `build`, `out`, and `public`, that is the name of the
+folder around it. Name another one in front of the folder.
+
+### Videos and other files
+
+Files don't need a website around them. Pass a folder, a zip file, or a single
+file:
+
+```sh
+deployer deploy ./videos.zip
+deployer deploy ./renders --name launch-films --ttl 7d
+deployer deploy ./film.mp4
+```
+
+If there is no `index.html`, the preview is a page that plays the videos and
+audio, shows the images, and lists everything else, each with a download link.
+It takes media, PDFs, office documents, text, and archives. Other files, such as
+source code, stop the deploy, because they may not be meant to be public.
+
+A **zip file** is treated like the folder it was made from: with an `index.html`
+it is a website, and with a `deployer.yaml` a project. It isn't unpacked on this
+computer. Files that macOS and Windows add, such as `.DS_Store`, are left out.
+Zip files with a password can't be read.
+
+Videos play in the browser if it knows their format; MP4 with H.264 works
+everywhere. Deployer doesn't convert them.
+
+### Large uploads
+
+Files are sent in pieces of 32 MB. If the connection drops, the CLI keeps trying
+for 10 minutes and goes on where it stopped. If it gives up, or you press Ctrl+C,
+**run the same command again within 24 hours to continue the upload**. This works
+as long as the files haven't changed.
+
+Previews are temporary: with the default settings, they expire after 7 days at
+most, and the server deletes their files a week later. Keep the originals.
+
 ## Updating a preview
 
 After you push new commits, update the preview instead of deploying a new one.
@@ -168,11 +248,18 @@ It keeps its name, URL, and lifetime, so links you already shared keep working:
 deployer update                          # the preview of the current branch
 deployer update design-a                 # a preview by name
 deployer update design-a --ref design/b  # move it to another branch
+deployer update my-site                  # upload its folder again
+deployer update my-site ./my-site        # from a folder or zip file you name
 ```
 
 Without a name, `update` looks for the preview of the current branch, or of
-`--ref`, in the repository's project. When there are several, it asks which one
-at a terminal.
+`--ref`, in the repository's project, and for previews uploaded from the current
+folder. When there are several, it asks which one at a terminal.
+
+This computer remembers the folder or file of each preview it uploaded, so
+`deployer update my-site` works from anywhere. On another computer, name the
+folder. A folder can also replace the content of a preview that was deployed
+from a branch, and `--ref` does the reverse.
 
 - **A running preview keeps serving** while the new version builds. Its
   container is then replaced, which takes a few seconds; meanwhile visitors see
@@ -182,8 +269,9 @@ at a terminal.
   `PREVIEW still runs COMMIT`. The new version's output is at the end of
   `deployer logs NAME --build`. Only if the previous version can't be started
   again either does the preview end up failed.
-- **Nothing to do:** if the branch still points at the running commit, `update`
-  says the preview is already up to date and doesn't rebuild.
+- **Nothing to do:** if the branch still points at the running commit, or the
+  folder hasn't changed, `update` says the preview is already up to date and
+  doesn't rebuild.
 - **Stopped and failed previews** are rebuilt and started, like a new deploy.
   A preview that failed its first build gets its lifetime once it works.
 - **Files the app wrote** inside its container are not carried over to the new
@@ -248,12 +336,14 @@ whatever is in progress.
 
 ## Projects
 
-A project is a registered repository. `deploy` registers projects
-automatically, so these commands are mostly for inspection:
+A project groups the previews of a repository, or of folders you upload.
+`deploy` creates projects automatically, so these commands are mostly for
+inspection:
 
 ```sh
 deployer project list
 deployer project add shop --repo https://github.com/acme/shop
+deployer project add my-site       # without a repository, for uploaded folders
 deployer project verify shop       # can the server read the repository?
 deployer project remove shop --yes # only once it has no live deployments
 ```
@@ -340,9 +430,9 @@ of creating another one. Reusing a key for a different request fails with
 
 ### Shell completion
 
-Completion fills in commands, flags, deployment and project names, and your
-pushed branches for `--ref`. Names come from the server, so you need to be
-logged in.
+Completion fills in commands, flags, deployment and project names, files and
+folders once you type `./`, and your pushed branches for `--ref`. Names come from
+the server, so you need to be logged in.
 
 **zsh**, the default on macOS:
 

@@ -10,6 +10,9 @@ things:
 3. a **`deployer.yaml`** at the repository root.
 
 The server builds what is pushed to the Git host, so commit and push all three.
+To deploy the files on your computer instead, without Git, pass the folder:
+[`deployer deploy ./my-app`](cli.md#deploying-a-folder). To share videos or
+documents, [you need none of this](cli.md#videos-and-other-files).
 
 ## Create deployer.yaml
 
@@ -51,7 +54,9 @@ source:
 
 `deployer init` writes this file when there is no Dockerfile and it finds an
 `index.html` at the top of the repository or in `public`, `site`, or `www`. For
-another folder, use `deployer init --static FOLDER`.
+another folder, use `deployer init --static FOLDER`. To
+[deploy such a folder from your computer](cli.md#deploying-a-folder), you don't
+need the file at all.
 
 - **The folder needs an `index.html`**, the page the preview opens with.
 - **Everything in the folder is public**, except names that start with a dot,
@@ -59,12 +64,15 @@ another folder, use `deployer init --static FOLDER`.
   file in the repository, so a folder of its own is safer.
 - `/about` also finds `about.html`, and `/docs` leads to `docs/index.html`.
   Folders without an `index.html` are not listed.
+- Large files are fine: visitors can jump to any point of a video, and pages
+  load only the parts they need.
 - Pages that don't exist show your `404.html`, if the folder has one.
   `deployer logs NAME` lists them, which helps to find broken links.
 
 Deployer doesn't run a build for static files. If your site has to be built
-first, for example with `npm run build`, or uses client-side routing, use
-[a Dockerfile](#static-site-with-a-build).
+first, for example with `npm run build`, use
+[a Dockerfile](#static-site-with-a-build), or build it yourself and deploy the
+result with `deployer deploy ./dist`. Client-side routing needs the Dockerfile.
 
 ## Reference
 

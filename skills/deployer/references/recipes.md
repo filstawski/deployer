@@ -10,7 +10,8 @@ needs:
 3. a **health check path** that answers with a status below 400 once the app can serve requests;
 4. a **`deployer.yaml`** at the repository root.
 
-All of it must be committed and pushed; the server never sees local files.
+To deploy a branch, all of it must be committed and pushed. To deploy the local
+folder with `deployer deploy .`, it only has to be there.
 
 ## deployer.yaml
 
@@ -185,7 +186,9 @@ Change `/app/dist` to the framework's output directory if it differs, for exampl
 
 ### Plain HTML without a build step
 
-No Dockerfile is needed. This is the whole `deployer.yaml`:
+To deploy the folder from this computer, nothing is needed at all:
+`deployer deploy ./public --json`, or a zip file of it. To deploy it from a
+repository, this is the whole `deployer.yaml`:
 
 ```yaml
 version: 1
@@ -283,4 +286,4 @@ For static files, only the last two apply.
 - The health path answers quickly without depending on external services.
 - The app starts without outbound internet access and without secrets.
 - `deployer validate --json` succeeds.
-- Everything is committed and pushed.
+- Everything is committed and pushed, unless you deploy the folder itself.

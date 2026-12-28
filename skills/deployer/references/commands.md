@@ -13,7 +13,7 @@ and the current saved context.
 
 | Command | Result |
 | --- | --- |
-| `deployer status --json` | `{"version", "domain", "preview_url", "api_url", "deployments": {"live", "max", "default_ttl_seconds", "max_ttl_seconds"}, "github_configured", "token": {...}}` |
+| `deployer status --json` | `{"version", "domain", "preview_url", "api_url", "deployments": {"live", "max", "default_ttl_seconds", "max_ttl_seconds"}, "uploads": {"max_size", "max_files", "piece_size"}, "github_configured", "token": {...}}` |
 | `deployer login URL --token-stdin --json` | `{"context", "url", "server": ServerStatus}`. Reads the token from stdin. URL is `https://api.<domain>` or `ssh://user@host`. |
 | `deployer context list --json` | `{"current", "contexts": {"NAME": {"url", "token_file"}}}` |
 | `deployer context use NAME --json` | `{"current"}` |
@@ -23,6 +23,7 @@ and the current saved context.
 
 ```sh
 deployer deploy [PROJECT] --ref BRANCH [--name NAME] [--ttl 1d] [--idempotency-key KEY] --json
+deployer deploy [PROJECT] ./FOLDER [--name NAME] [--ttl 1d] [--idempotency-key KEY] --json
 ```
 
 | Flag | Meaning |
@@ -40,10 +41,22 @@ The result is `{"deployment": Deployment, "operation": Operation}`. Without
 `PROJECT`, the project comes from the repository's `origin` remote, and is
 registered if needed. Outside a repository, `PROJECT` and `--ref` are required.
 
+`./FOLDER` uploads a folder of this computer instead of building a branch. It must
+be written as a path (`./dist`, `.`, `/tmp/site`), and doesn't go with `--ref`. It
+can also be a zip file, or a single video, image, document, or archive. It needs an
+`index.html` or a `deployer.yaml`, unless it holds nothing but such files: then the
+preview is a page that lists them. The limits are 50,000 files and
+`uploads.max_size` bytes, 10 GB by default. An interrupted upload continues when the
+same command runs again within 24 hours. Without `PROJECT`, it goes to the project of the
+repository it is in, or to one named after the folder, which is created if
+needed. The deployment has `"source": "upload"`, and its `commit` is a fingerprint
+of the content.
+
 ## Updating
 
 ```sh
 deployer update [NAME] [--ref BRANCH] --json
+deployer update [NAME] ./FOLDER --json
 ```
 
 Rebuilds a preview from the latest pushed commit of its branch, keeping its ID,
@@ -52,6 +65,9 @@ branch (or of `--ref`) in the repository's project; if there are several, it
 fails with exit 2 and lists them. `--ref` moves a named preview to another
 branch or commit. `--detach`, `--follow`, and `--timeout` work as for `deploy`.
 
+A preview of a folder uploads it again. The computer that deployed it remembers
+where the folder is; elsewhere, pass `./FOLDER`, or the command fails with exit 2.
+
 The result is `{"deployment": Deployment, "operation": Operation}`, where
 `operation.result` is:
 
@@ -59,7 +75,8 @@ The result is `{"deployment": Deployment, "operation": Operation}`, where
 { "previous_commit": "7d63b83b6f7e029c4be79244204d87c9ef71a460", "commit": "a1f09c2...", "changed": true }
 ```
 
-`changed` is `false` when the ref still pointed at the running commit. A running
+`changed` is `false` when the ref still pointed at the running commit, or the
+folder is the same as before. A running
 preview keeps serving while the new version builds, and keeps its previous
 version if the new one fails; the error message then ends with
 `NAME still runs COMMIT`. Stopped and failed previews are rebuilt and started.
@@ -137,7 +154,7 @@ has an `error`. An update shows its parameters as `request`, such as
 | Command | Result |
 | --- | --- |
 | `deployer project list --json` | `[{"id", "name", "repository", "created_at"}, ...]` |
-| `deployer project add NAME --repo URL --json` | The project. GitHub SSH URLs are converted to HTTPS. |
+| `deployer project add NAME --repo URL --json` | The project. GitHub SSH URLs are converted to HTTPS. Without `--repo`, a project for uploaded folders, whose `repository` is empty. |
 | `deployer project show NAME --json` | The project. |
 | `deployer project verify NAME --json` | The operation; exit 1 if the server can't read the repository. |
 | `deployer project remove NAME --yes --json` | Only works once it has no live deployments. |

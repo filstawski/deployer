@@ -25,6 +25,9 @@ type Cmd struct {
 	Stdin io.Reader
 	// Log, if set, also receives combined output as it is produced.
 	Log io.Writer
+	// Stdout, if set, receives all of the standard output instead, however
+	// long it is. Run then returns only what the command wrote to stderr.
+	Stdout io.Writer
 }
 
 // Error is returned when a command exits unsuccessfully. Output holds the
@@ -64,6 +67,9 @@ func Run(ctx context.Context, c Cmd) (string, error) {
 	}
 	cmd.Stdout = out
 	cmd.Stderr = out
+	if c.Stdout != nil {
+		cmd.Stdout = c.Stdout
+	}
 	if err := cmd.Run(); err != nil {
 		return buf.String(), &Error{Cmd: c.Name + " " + firstArg(c.Args), Err: err, Output: buf.String()}
 	}

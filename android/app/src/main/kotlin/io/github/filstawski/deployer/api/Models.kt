@@ -60,7 +60,10 @@ data class Deployment(
     val name: String,
     @SerialName("project_id") val projectId: String,
     val project: String,
+    /** "upload" for a folder sent from a computer; empty for a commit of the repository. */
+    val source: String = "",
     val ref: String,
+    /** The commit that runs, or the fingerprint of the uploaded folder. */
     val commit: String = "",
     val state: State,
     val error: ApiError? = null,
@@ -154,7 +157,8 @@ data class Logs(
 data class Project(
     val id: String,
     val name: String,
-    val repository: String,
+    /** Empty for a project that only holds uploaded folders. */
+    val repository: String = "",
 )
 
 @Serializable

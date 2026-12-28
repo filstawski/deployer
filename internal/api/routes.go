@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,6 +39,10 @@ func (s *Server) routes() {
 	s.handle("DELETE /v1/projects/{project}", domain.ScopeProjectsWrite, s.deleteProject)
 	s.handle("POST /v1/projects/{project}/verify", domain.ScopeProjectsWrite, s.verifyProject)
 	s.handle("GET /v1/projects/{project}/branches", domain.ScopeProjectsRead, s.projectBranches)
+	s.handle("POST /v1/projects/{project}/uploads", domain.ScopeDeploymentsWrite, s.createUpload)
+	s.handle("GET /v1/projects/{project}/uploads/{upload}", domain.ScopeDeploymentsWrite, s.getUpload)
+	s.handle("PUT /v1/projects/{project}/uploads/{upload}", domain.ScopeDeploymentsWrite, s.addToUpload)
+	s.handle("POST /v1/projects/{project}/uploads/{upload}/complete", domain.ScopeDeploymentsWrite, s.completeUpload)
 
 	s.handle("GET /v1/deployments", domain.ScopeDeploymentsRead, s.listDeployments)
 	s.handle("POST /v1/deployments", domain.ScopeDeploymentsWrite, s.createDeployment)
@@ -66,15 +71,16 @@ func (s *Server) status(r *request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	limits := s.Config.Deployments
+	limits, uploads := s.Config.Deployments, s.Controller.UploadLimits()
 	return http.StatusOK, domain.ServerStatus{
 		Version: s.Version, APIVersion: domain.APIVersion, Domain: s.Config.Domain, PreviewURL: s.Config.PreviewURL("{name}"), APIURL: s.Config.API.PublicURL,
 		Deployments: domain.DeploymentsStatus{
 			Live: len(live), Max: limits.MaxLive,
 			DefaultTTL: int64(limits.DefaultTTL.D().Seconds()), MaxTTL: int64(limits.MaxTTL.D().Seconds()),
 		},
-		GitHub: s.GitHub.Configured(),
-		Token:  r.token,
+		GitHub:  s.GitHub.Configured(),
+		Uploads: &uploads,
+		Token:   r.token,
 	}, nil
 }
 
@@ -136,6 +142,74 @@ func (s *Server) projectBranches(r *request) (int, any, error) {
 	}
 	branches, err := s.Controller.Branches(r.Context(), p)
 	return http.StatusOK, branches, err
+}
+
+// Uploads ---------------------------------------------------------------
+
+func (s *Server) createUpload(r *request) (int, any, error) {
+	p, err := s.project(r, r.PathValue("project"))
+	if err != nil {
+		return 0, nil, err
+	}
+	var in domain.CreateUploadRequest
+	if err := decode(r, &in); err != nil {
+		return 0, nil, err
+	}
+	u, err := s.Controller.CreateUpload(r.Context(), r.token.ID, p, in)
+	return http.StatusCreated, u, err
+}
+
+func (s *Server) getUpload(r *request) (int, any, error) {
+	p, err := s.project(r, r.PathValue("project"))
+	if err != nil {
+		return 0, nil, err
+	}
+	u, err := s.Controller.GetUpload(r.Context(), p, r.PathValue("upload"))
+	return http.StatusOK, u, err
+}
+
+// addToUpload receives a piece of a folder's archive, which is the body.
+func (s *Server) addToUpload(r *request) (int, any, error) {
+	p, err := s.project(r, r.PathValue("project"))
+	if err != nil {
+		return 0, nil, err
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		return 0, nil, domain.Errorf(domain.CodeInvalidInput, "say where the piece starts with ?offset=, the number of bytes sent before it")
+	}
+	if r.ContentLength > domain.UploadPieceSize {
+		return 0, nil, controller.PieceTooLarge()
+	}
+	if err := r.allow(uploadTimeout); err != nil {
+		return 0, nil, err
+	}
+	u, err := s.Controller.AddToUpload(r.Context(), p, r.PathValue("upload"), offset, r.Body)
+	return http.StatusOK, u, err
+}
+
+// completeUpload unpacks a folder's archive, which takes a while for a large
+// one.
+func (s *Server) completeUpload(r *request) (int, any, error) {
+	p, err := s.project(r, r.PathValue("project"))
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := r.allow(uploadTimeout); err != nil {
+		return 0, nil, err
+	}
+	u, err := s.Controller.CompleteUpload(r.Context(), r.token.ID, p, r.PathValue("upload"))
+	return http.StatusOK, u, err
+}
+
+// uploadTimeout is how long receiving a piece and unpacking an archive may
+// take.
+const uploadTimeout = 15 * time.Minute
+
+// allow replaces the server's deadlines, which are meant for small requests.
+func (r *request) allow(d time.Duration) error {
+	deadline := time.Now().Add(d)
+	return errors.Join(r.control.SetReadDeadline(deadline), r.control.SetWriteDeadline(deadline.Add(time.Minute)))
 }
 
 func (s *Server) verifyProject(r *request) (int, any, error) {

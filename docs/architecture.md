@@ -21,7 +21,7 @@ Deployer is two binaries and a few Docker resources on one Linux server.
 | `deployerd serve` | The controller: API, database, operations, builds, lifecycle. Runs as the `deployer` user under systemd. | Docker socket, which is root-equivalent. |
 | Gateway | `deployerd gateway` in a container. Routes visitors to previews and serves status pages. | No Docker access and no database. A control token, and membership in each preview's network. |
 | Builder | A dedicated BuildKit container (`docker buildx`), limited to 2 CPUs and 2 GiB. | Builds images; never runs them. |
-| Previews | One container per deployment, on its own internal network. For a static site, it runs `deployerd static`. | Resource limits, reduced capabilities, no egress by default. |
+| Previews | One container per deployment, on its own internal network. For a static site, it is the gateway's image running `deployerd static`, with the site's folder mounted read-only. | Resource limits, reduced capabilities, no egress by default. |
 | nginx | Terminates TLS for `*.domain` and `api.domain`. Already present on the host. | — |
 
 ## Code layout
@@ -37,6 +37,7 @@ internal/container            Runtime interface; docker/ implements it with the 
 internal/gateway              Preview routing, status pages, control API and client
 internal/static               The file server inside static sites' containers
 internal/git, internal/github Source fetching and the GitHub App
+internal/bundle               Files sent from a computer: choosing, reading zip files, packing, and unpacking
 internal/api, internal/client HTTP API server and typed client
 internal/cli                  The deployer command
 internal/termui               Its terminal components: forms, progress, cards, the emblem
@@ -66,17 +67,24 @@ the CLI binary contains no server code.
 | `expired` | `extend` | `stopped` |
 | any | `destroy`, or the retention period ends | `destroyed` |
 
+0. **Upload**, only for files from a computer. The CLI announces their size, for
+   which the controller reserves disk space, and sends an archive in pieces of
+   32 MB. The controller unpacks and fingerprints it under `uploads/` in the state
+   directory, and deletes each piece once it was read, so an upload never takes
+   twice its size. Deploying it claims it for that one operation. Its folder is
+   deleted once the operation is over, or 24 hours after the last piece.
 1. **Admission.** `POST /v1/deployments` checks capacity, reserves the name,
    inserts the deployment, and queues a `deployment.create` operation, all in
    one transaction. The controller publishes routes, so the URL shows a progress
    page immediately.
 2. **Build.** A handler waits for a build slot, fetches the exact commit into a
-   fresh directory with an isolated Git configuration, loads `deployer.yaml`,
-   and builds the image. The commit and image ID are recorded as soon as they
-   are known. For `source.static`, the image is the gateway's image plus the
-   folder's files, so nothing is downloaded and no code from the repository
-   runs. Docker's own builder makes it, because the dedicated one can't see
-   local images. From here on, a static site is a preview like any other.
+   fresh directory with an isolated Git configuration, or uses the files of the
+   upload, loads `deployer.yaml`, and builds the image. The commit, or the
+   fingerprint of the upload, and the image ID are recorded as soon as they are
+   known. For `source.static`, no image is built. The files are linked into
+   `sites/` in the state directory, which takes no time and no space, and
+   `site:VERSION` stands for the image. Docker never copies them, and no code from
+   the repository runs. From here on, a static site is a preview like any other.
 3. **Start.** The handler creates the deployment's internal network, attaches the
    gateway to it, and creates and starts the container with resource limits and
    the injected environment.
@@ -138,8 +146,9 @@ a binary refuses to open a database newer than it understands.
 
 | Table | Contents |
 | --- | --- |
-| `projects` | Name and canonical HTTPS repository URL |
-| `deployments` | State, ref, commit, image, recipe settings, lease times, last error |
+| `projects` | Name and canonical HTTPS repository URL, empty for projects that only hold uploads |
+| `uploads` | Uploads: project, size, how much has arrived, fingerprint, and the operation that uses them |
+| `deployments` | State, source, ref, commit, image, recipe settings, lease times, last error |
 | `operations` | Kind, status, request parameters, attempts, deadline, result or error |
 | `tokens` | Name, SHA-256 hash of the secret, scopes, project grants, expiry, revocation |
 | `idempotency_keys` | Token, key, request hash, and resulting resource, kept for 7 days |
@@ -188,6 +197,12 @@ route table, the gateway answers 503 for every host.
   files, or the build context. A static site serves only its folder: names
   starting with a dot are left out, and links leading out of it are not
   followed.
+- **Uploads are untrusted too.** They need the `deployments:write` scope for the
+  project. An archive is unpacked into a folder of its own, and never beyond
+  the number and size of the files that were announced, so a small archive can't
+  fill the disk. Paths and links that lead out of the folder, hard links, and
+  devices are refused. At most 20 uploads wait to be deployed at a time, and
+  512 MB of the disk stay free.
 - **Previews are isolated from each other.** Each has its own internal network
   without a host address, shared only with the gateway. Containers have no
   published ports, resource limits, reduced capabilities, and

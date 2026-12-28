@@ -10,8 +10,10 @@ import (
 // BuildSpec describes one image build: from a Dockerfile, or of a static site.
 type BuildSpec struct {
 	DeploymentID string
-	Dockerfile   string // Absolute path inside the checkout.
-	Context      string // Absolute path of the build context directory.
+	// Version identifies the content: a commit, or the digest of an upload.
+	Version    string
+	Dockerfile string // Absolute path inside the checkout.
+	Context    string // Absolute path of the build context directory.
 	// Static is the absolute path of a folder to serve as a website on
 	// config.StaticPort. Dockerfile and Context are then empty.
 	Static string
@@ -30,7 +32,7 @@ type RunSpec struct {
 // operations adopt what an interrupted attempt created.
 type Runtime interface {
 	// Build builds an image and returns its immutable ID. Build output is
-	// written to log.
+	// written to log. The files can be deleted afterwards.
 	Build(ctx context.Context, spec BuildSpec, log io.Writer) (string, error)
 	// Start creates the deployment's network and container if needed and
 	// starts the container.

@@ -46,4 +46,10 @@ fun Deployment.expiresSoon(now: java.time.Instant): Boolean {
 // has the final word; these only decide which buttons are offered.
 val Deployment.canStop: Boolean get() = state == State.Running
 val Deployment.canStart: Boolean get() = (state == State.Stopped || state == State.Failed) && image.isNotEmpty()
-val Deployment.canUpdate: Boolean get() = state != State.Expired && state != State.Destroyed && !state.inProgress
+val Deployment.canUpdate: Boolean get() = !uploaded && state != State.Expired && state != State.Destroyed && !state.inProgress
+
+/** Uploaded from a folder. Only a computer that has the folder can update it. */
+val Deployment.uploaded: Boolean get() = source == "upload"
+
+/** What it was built from, in a few words. */
+val Deployment.origin: String get() = if (uploaded) "uploaded folder" else ref

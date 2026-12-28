@@ -12,6 +12,11 @@
       "max_ttl_seconds": 604800
     },
     "github_configured": true,
+    "uploads": {
+      "max_size": 10737418240,
+      "max_files": 50000,
+      "piece_size": 33554432
+    },
     "token": {
       "id": "tok_3f9a2c7d1e5b",
       "name": "pixel",

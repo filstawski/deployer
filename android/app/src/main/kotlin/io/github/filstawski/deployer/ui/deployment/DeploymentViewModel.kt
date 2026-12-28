@@ -180,7 +180,7 @@ class DeploymentViewModel(
             when {
                 result == null -> "Updated $name"
                 result.changed -> "Updated $name to ${result.commit.take(7)}"
-                else -> "$name is already at the latest commit"
+                else -> "$name is already up to date"
             }
         }
         else -> "Done"

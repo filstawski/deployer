@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}}</title>
+<link rel="icon" href="{{.Favicon}}">
+<style>{{.Style}}</style>
+</head>
+<body>
+<svg style="display:none"><symbol id="download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol></svg>
+<main>
+<header>
+<h1{{if not .ASCII}} class="plain"{{end}}>{{.Title}}</h1>
+<p class="message">{{.Summary}}</p>
+</header>
+{{range .Folders}}<section>
+{{if .Name}}<h2>{{.Name}}</h2>
+{{end}}{{if .Media}}<ul class="media">
+{{range .Media}}<li>
+{{if eq .Show "video"}}<video controls playsinline preload="{{.Preload}}" src="{{.URL}}#t=0.001" aria-label="{{.Name}}"></video>{{else}}<a class="image" href="{{.URL}}"><img loading="lazy" decoding="async" src="{{.URL}}" alt="{{.Name}}"></a>{{end}}
+{{template "about" .}}
+</li>
+{{end}}</ul>
+{{end}}{{if .Rows}}<ul class="rows">
+{{range .Rows}}<li>
+{{template "about" .}}
+{{if eq .Show "audio"}}<audio controls preload="{{.Preload}}" src="{{.URL}}" aria-label="{{.Name}}"></audio>
+{{end}}</li>
+{{end}}</ul>
+{{end}}</section>
+{{end}}</main>
+{{template "footer"}}
+</body>
+</html>
+{{define "about"}}<div class="about">
+<p>{{if .Opens}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}} <small>{{.Size}}</small></p>
+<a class="download" href="{{.URL}}" download aria-label="Download {{.Name}}"><span><svg aria-hidden="true"><use href="#download"/></svg>Download</span></a>
+</div>{{end}}

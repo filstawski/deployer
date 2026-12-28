@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -17,17 +19,20 @@ import (
 )
 
 func (a *app) projectCommand() *cobra.Command {
-	cmd := group("project", "Manage registered repositories", "projects")
+	cmd := group("project", "Manage projects, which group previews", "projects")
 	var repo string
 	add := &cobra.Command{
-		Use:     "add NAME --repo URL",
-		Short:   "Register a repository",
-		Long:    "Register a Git repository. You usually don't need this: deployer deploy registers the current repository automatically.",
-		Example: "  deployer project add shop --repo https://github.com/acme/shop",
-		Args:    exactArgs(1, "NAME"),
+		Use:   "add NAME [--repo URL]",
+		Short: "Create a project for a repository or for folders",
+		Long: `Create a project for a Git repository or, without --repo, for folders that are
+uploaded. You usually don't need this: deployer deploy creates the project of the
+current repository or folder automatically.`,
+		Example: `  deployer project add shop --repo https://github.com/acme/shop
+  deployer project add my-site`,
+		Args: exactArgs(1, "NAME"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if repo == "" {
-				return usage("--repo is required")
+			if repo == "" && cmd.Flags().Changed("repo") {
+				return usage("--repo is empty").WithHint("leave it out to create a project for folders")
 			}
 			c, err := a.client(cmd.Context())
 			if err != nil {
@@ -37,7 +42,7 @@ func (a *app) projectCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.out.result(p, func() { a.out.success("Registered %s (%s)", p.Name, p.Repository) })
+			return a.out.result(p, func() { a.out.success("Registered %s (%s)", p.Name, repositoryOf(p)) })
 		},
 	}
 	add.Flags().StringVar(&repo, "repo", "", "HTTPS Git URL; GitHub SSH remotes are converted")
@@ -58,12 +63,12 @@ func (a *app) projectCommand() *cobra.Command {
 			}
 			return a.out.result(list, func() {
 				if len(list) == 0 {
-					a.out.line("No projects. Run %s inside a repository to register it.", a.out.st.Signal("deployer deploy"))
+					a.out.line("No projects. Run %s in a repository or folder to create one.", a.out.st.Signal("deployer deploy"))
 					return
 				}
 				rows := make([][]string, len(list))
 				for i, p := range list {
-					rows[i] = []string{a.out.st.Bold(p.Name), a.out.st.Quiet(p.ID), p.Repository}
+					rows[i] = []string{a.out.st.Bold(p.Name), a.out.st.Quiet(p.ID), repositoryOf(p)}
 				}
 				a.out.table([]string{"NAME", "ID", "REPOSITORY"}, rows)
 			})
@@ -86,12 +91,16 @@ func (a *app) projectCommand() *cobra.Command {
 			}
 			return a.out.result(p, func() {
 				if st := a.out.st; st.Enabled {
+					repository := repositoryOf(p)
+					if p.Repository != "" {
+						repository = st.URL(p.Repository)
+					}
 					a.out.details(termui.Card{Title: st.Bold(p.Name), Fields: [][2]string{
-						{"Repository", st.URL(p.Repository)}, {"Created", ago(p.CreatedAt, a.env.Now())}, {"ID", st.Quiet(p.ID)},
+						{"Repository", repository}, {"Created", ago(p.CreatedAt, a.env.Now())}, {"ID", st.Quiet(p.ID)},
 					}})
 					return
 				}
-				a.out.fields([][2]string{{"Name", p.Name}, {"ID", p.ID}, {"Repository", p.Repository}, {"Created", a.out.when(&p.CreatedAt)}})
+				a.out.fields([][2]string{{"Name", p.Name}, {"ID", p.ID}, {"Repository", repositoryOf(p)}, {"Created", a.out.when(&p.CreatedAt)}})
 			})
 		},
 	}
@@ -146,6 +155,14 @@ func (a *app) projectCommand() *cobra.Command {
 	return cmd
 }
 
+// repositoryOf is a project's repository, or says that it has none.
+func repositoryOf(p domain.Project) string {
+	if p.Repository == "" {
+		return "none, uploaded folders"
+	}
+	return p.Repository
+}
+
 var exposePattern = regexp.MustCompile(`(?mi)^\s*EXPOSE\s+(\d+)`)
 
 func (a *app) initCommand() *cobra.Command {
@@ -174,7 +191,7 @@ with an index.html, which init finds by itself or takes from --static.`,
 						return usage("--%s only applies to a Dockerfile; leave it out with --static", f)
 					}
 				}
-				return a.initStatic(path, static)
+				return a.initStatic(cmd.Context(), path, static)
 			}
 			df, err := os.ReadFile(filepath.Join(a.env.WorkDir, dockerfile))
 			if errors.Is(err, os.ErrNotExist) {
@@ -191,7 +208,7 @@ with an index.html, which init finds by itself or takes from --static.`,
 						return err
 					}
 				}
-				return a.initStatic(path, found)
+				return a.initStatic(cmd.Context(), path, found)
 			}
 			if err != nil {
 				return err
@@ -220,8 +237,7 @@ with an index.html, which init finds by itself or takes from --static.`,
 			return a.out.result(map[string]string{"path": path}, func() {
 				st := a.out.st
 				a.out.success("Created %s (port %d, health check %s)", config.RecipeFile, port, health)
-				a.out.line("\nNext:\n  1. Make sure the app listens on %s and answers %s\n  2. Commit and push %s\n  3. Run %s",
-					st.Bold(fmt.Sprintf("0.0.0.0:%d", port)), st.Bold(health), st.Bold(config.RecipeFile), st.Signal("deployer deploy"))
+				a.nextSteps(cmd.Context(), fmt.Sprintf("Make sure the app listens on %s and answers %s", st.Bold(fmt.Sprintf("0.0.0.0:%d", port)), st.Bold(health)))
 			})
 		},
 	}
@@ -236,11 +252,22 @@ with an index.html, which init finds by itself or takes from --static.`,
 // or "" when there is none. With a package.json, an index.html is usually the
 // source of a site that still has to be built, so nothing is assumed.
 func findStaticSite(dir string) string {
-	if fileExists(filepath.Join(dir, "package.json")) {
+	return staticSite(func(name string) bool {
+		if folder, ok := strings.CutSuffix(name, "index.html"); ok {
+			_, err := config.StaticDir(dir, path.Clean(folder))
+			return err == nil
+		}
+		return fileExists(filepath.Join(dir, name))
+	})
+}
+
+// staticSite is findStaticSite for anything that can say which files it has.
+func staticSite(has func(name string) bool) string {
+	if has("package.json") {
 		return ""
 	}
 	for _, folder := range []string{".", "public", "site", "www"} {
-		if _, err := config.StaticDir(dir, folder); err == nil {
+		if has(path.Join(folder, "index.html")) {
 			return folder
 		}
 	}
@@ -259,7 +286,7 @@ func (a *app) askStatic(cmd *cobra.Command, folder *string) error {
 }
 
 // initStatic writes the recipe of a static site to path.
-func (a *app) initStatic(path, folder string) error {
+func (a *app) initStatic(ctx context.Context, path, folder string) error {
 	// Recipes use forward slashes on every platform.
 	folder = filepath.ToSlash(filepath.Clean(folder))
 	recipe := fmt.Sprintf(staticRecipeTemplate, folder)
@@ -274,14 +301,30 @@ func (a *app) initStatic(path, folder string) error {
 		return err
 	}
 	return a.out.result(map[string]string{"path": path}, func() {
-		st, name := a.out.st, folder
+		name := folder
 		if folder == "." {
 			name = "this folder"
 		}
 		a.out.success("Created %s (serves %s)", config.RecipeFile, name)
 		a.out.line("\nVisitors can see everything in %s, except names that start with a dot.", name)
-		a.out.line("\nNext:\n  1. Commit and push %s\n  2. Run %s", st.Bold(config.RecipeFile), st.Signal("deployer deploy"))
+		a.nextSteps(ctx)
 	})
+}
+
+// nextSteps says how to deploy once deployer.yaml is written, after any steps
+// that come first. Without a repository to push to, the folder is deployed.
+func (a *app) nextSteps(ctx context.Context, steps ...string) {
+	st := a.out.st
+	command := "deployer deploy ."
+	if repo, err := detectRepo(ctx, a.env.WorkDir); err == nil && repo.Origin != "" {
+		command = "deployer deploy"
+		steps = append(steps, "Commit and push "+st.Bold(config.RecipeFile))
+	}
+	steps = append(steps, "Run "+st.Signal(command))
+	a.out.line("\nNext:")
+	for n, step := range steps {
+		a.out.line("  %d. %s", n+1, step)
+	}
 }
 
 // askRecipe asks for the port and health check path that flags did not set,

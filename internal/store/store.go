@@ -159,9 +159,13 @@ func (t *Tx) RecordIdempotency(actor, key, requestHash, resourceID string) error
 }
 
 // Prune deletes idempotency keys and audit events older than the given ages.
+// Records of uploads stay as long as a key can refer to them.
 func (s *Store) Prune(ctx context.Context, keyAge, eventAge time.Duration) error {
 	now := s.now()
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM idempotency_keys WHERE created_at < ?", ms(now.Add(-keyAge))); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM uploads WHERE created_at < ?", ms(now.Add(-keyAge-domain.UploadLifetime))); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, "DELETE FROM events WHERE at < ?", ms(now.Add(-eventAge)))

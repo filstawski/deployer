@@ -51,6 +51,15 @@ func TestWireFixtures(t *testing.T) {
 		Hostname: "docs-v2.previews.example.com", URL: "https://docs-v2.previews.example.com",
 		TTLSeconds: 86400, CreatedBy: token.ID, CreatedAt: *at(12, 0), UpdatedAt: *at(12, 3), OperationID: "op_7yt5r3e1wqas",
 	}
+	uploadedExpires, uploadedPurge := at(11, 1).Add(24*time.Hour), at(11, 1).Add(8*24*time.Hour)
+	uploaded := Deployment{
+		ID: "dep_u4r8t2y6zxcv", Name: "my-site", ProjectID: "prj_6h2jk8lm3npq", Project: "my-site",
+		Source: SourceUpload, Ref: UploadRef, Commit: "4b1f0c6e2a9d8375b1c4e7f0a3d6925814c7b0e3f6a9d2c5b8e1f4a7d0c3b6e9", State: StateRunning,
+		Hostname: "my-site.previews.example.com", URL: "https://my-site.previews.example.com",
+		TTLSeconds: 86400, CreatedBy: token.ID, CreatedAt: *at(11, 0), UpdatedAt: *at(11, 1),
+		ReadyAt: at(11, 1), ExpiresAt: &uploadedExpires, PurgeAt: &uploadedPurge, OperationID: "op_4jt6y8u1wzxc",
+		Image: "sha256:9d2c5b8e", Port: 8080, HealthPath: "/",
+	}
 	operation := Operation{
 		ID: "op_9kq3w7e2rtyu", Kind: OpUpdateDeployment, Status: OpSucceeded, ProjectID: running.ProjectID,
 		DeploymentID: running.ID, Actor: token.ID, Attempts: 1,
@@ -60,8 +69,9 @@ func TestWireFixtures(t *testing.T) {
 	}
 
 	project := Project{ID: running.ProjectID, Name: "storefront", Repository: "https://github.com/acme/storefront.git", CreatedAt: *at(9, 30)}
+	folder := Project{ID: uploaded.ProjectID, Name: "my-site", CreatedAt: *at(10, 59)}
 	fixtures := map[string]any{
-		"projects.json": Envelope[[]Project]{RequestID: "req_r5t6y7u8i9op", Data: []Project{project}},
+		"projects.json": Envelope[[]Project]{RequestID: "req_r5t6y7u8i9op", Data: []Project{project, folder}},
 		"branches.json": Envelope[[]Branch]{RequestID: "req_b1n2m3k4j5hg", Data: []Branch{
 			{Name: "main", Commit: "77be0104c3f2a9e8d7b6c5a4f3e2d1c0b9a8f7e6", Default: true},
 			{Name: "feat/checkout", Commit: running.Commit},
@@ -78,9 +88,9 @@ func TestWireFixtures(t *testing.T) {
 			Version: "v0.4.0", APIVersion: APIVersion, Domain: "previews.example.com",
 			PreviewURL: "https://{name}.previews.example.com", APIURL: "https://api.previews.example.com",
 			Deployments: DeploymentsStatus{Live: 3, Max: 10, DefaultTTL: 86400, MaxTTL: 7 * 86400},
-			GitHub:      true, Token: token,
+			GitHub:      true, Uploads: &UploadLimits{MaxSize: 10 << 30, MaxFiles: MaxUploadFiles, PieceSize: UploadPieceSize}, Token: token,
 		}},
-		"deployments.json": Envelope[[]Deployment]{RequestID: "req_m3n8b2v5cxza", Data: []Deployment{running, building, failed}},
+		"deployments.json": Envelope[[]Deployment]{RequestID: "req_m3n8b2v5cxza", Data: []Deployment{running, building, failed, uploaded}},
 		"deployment.json":  Envelope[Deployment]{RequestID: "req_p9o8i7u6ytre", Data: running},
 		"operation.json":   Envelope[Operation]{RequestID: "req_q1w2e3r4t5yu", Data: operation},
 		"logs.json":        Envelope[LogsResponse]{RequestID: "req_z9x8c7v6bnml", Data: LogsResponse{Logs: "#1 load Dockerfile\n#2 RUN npm ci\n", Offset: 34}},

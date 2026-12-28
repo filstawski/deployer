@@ -20,8 +20,16 @@ const maxPendingOperations = 200
 // reserved immediately and serves a progress page until the app is ready.
 func (c *Controller) Deploy(ctx context.Context, actor string, project domain.Project, req domain.CreateDeploymentRequest, key string) (domain.CreateDeploymentResponse, error) {
 	var resp domain.CreateDeploymentResponse
-	if err := domain.ValidateRef(req.Ref); err != nil {
-		return resp, err
+	switch {
+	case req.Upload != "" && req.Ref != "":
+		return resp, refAndUpload()
+	case req.Upload != "":
+	case project.Repository == "":
+		return resp, noRepository(project)
+	default:
+		if err := domain.ValidateRef(req.Ref); err != nil {
+			return resp, err
+		}
 	}
 	ttl := time.Duration(req.TTLSeconds) * time.Second
 	limits := c.cfg.Deployments
@@ -38,6 +46,10 @@ func (c *Controller) Deploy(ctx context.Context, actor string, project domain.Pr
 		}
 	}
 	hash := store.RequestHash(domain.OpCreateDeployment, project.ID, req.Ref, req.Name, int64(ttl.Seconds()))
+	source, ref := "", req.Ref
+	if req.Upload != "" {
+		source, ref = domain.SourceUpload, domain.UploadRef
+	}
 
 	// A generated name can collide with a live deployment; retry with a new one.
 	for attempt := 0; ; attempt++ {
@@ -46,6 +58,13 @@ func (c *Controller) Deploy(ctx context.Context, actor string, project domain.Pr
 			name = generateName(project.Name, req.Ref)
 		}
 		err := c.store.Tx(ctx, func(tx *store.Tx) error {
+			if req.Upload != "" {
+				digest, err := tx.UploadDigest(req.Upload, project.ID)
+				if err != nil {
+					return err
+				}
+				hash = store.RequestHash(domain.OpCreateDeployment, project.ID, domain.SourceUpload, digest, req.Name, int64(ttl.Seconds()))
+			}
 			if opID, found, err := tx.Idempotent(actor, key, hash); found || err != nil {
 				if err != nil {
 					return err
@@ -62,7 +81,7 @@ func (c *Controller) Deploy(ctx context.Context, actor string, project domain.Pr
 			now := tx.Now()
 			d := domain.Deployment{
 				ID: domain.NewID(domain.PrefixDeployment), Name: name, ProjectID: project.ID, Project: project.Name,
-				Ref: req.Ref, State: domain.StateQueued, TTLSeconds: int64(ttl.Seconds()),
+				Source: source, Ref: ref, State: domain.StateQueued, TTLSeconds: int64(ttl.Seconds()),
 				CreatedBy: actor, CreatedAt: now, UpdatedAt: now,
 			}
 			op := newOperation(tx, domain.OpCreateDeployment, actor, project.ID, d.ID, c.createDeadline())
@@ -72,6 +91,11 @@ func (c *Controller) Deploy(ctx context.Context, actor string, project domain.Pr
 			}
 			if err := tx.InsertOperation(op); err != nil {
 				return err
+			}
+			if req.Upload != "" {
+				if err := tx.ClaimUpload(req.Upload, project.ID, op.ID); err != nil {
+					return err
+				}
 			}
 			if err := tx.RecordIdempotency(actor, key, hash, op.ID); err != nil {
 				return err
@@ -117,8 +141,13 @@ func (c *Controller) createDeadline() time.Duration {
 	return max(2*time.Hour, 3*c.cfg.Deployments.BuildTimeout.D())
 }
 
+func refAndUpload() error {
+	return domain.Errorf(domain.CodeInvalidInput, "name either a ref or an upload to deploy, not both")
+}
+
 // generateName returns a readable, probably unique name such as
-// "shop-design-a-k7m2q". Uniqueness is enforced by the store.
+// "shop-design-a-k7m2q", or "shop-k7m2q" for an upload, which has no ref.
+// Uniqueness is enforced by the store.
 func generateName(project, ref string) string {
 	refPart := ref
 	if domain.IsCommitSHA(ref) {
@@ -164,26 +193,45 @@ func (c *Controller) Start(ctx context.Context, actor, id, key string) (domain.O
 		case d.State == domain.StateExpired || d.ExpiredAt(c.store.Now()):
 			return nil, expired(d)
 		case d.Image == "":
-			return nil, domain.Errorf(domain.CodeInvalidState, "%s was never built successfully", d.Name).WithHint("deploy again: deployer deploy --ref %s", d.Ref)
+			e := domain.Errorf(domain.CodeInvalidState, "%s was never built successfully", d.Name)
+			if d.Uploaded() {
+				return nil, e.WithHint("upload it again: deployer update %s ./FOLDER", d.Name)
+			}
+			return nil, e.WithHint("deploy again: deployer deploy --ref %s", d.Ref)
 		}
 		return nil, nil
 	})
 }
 
-// Update queues moving a deployment to the latest commit of its ref, or of
-// req.Ref, keeping its name, URL, and lifetime; see handleUpdate.
+// Update queues moving a deployment to the latest commit of its ref, or to
+// req.Ref or req.Upload, keeping its name, URL, and lifetime; see handleUpdate.
 func (c *Controller) Update(ctx context.Context, actor, id, key string, req domain.UpdateDeploymentRequest) (domain.Operation, error) {
-	if req.Ref != "" {
+	switch {
+	case req.Ref != "" && req.Upload != "":
+		return domain.Operation{}, refAndUpload()
+	case req.Ref != "":
 		if err := domain.ValidateRef(req.Ref); err != nil {
 			return domain.Operation{}, err
 		}
+		d, err := c.store.GetDeployment(ctx, id)
+		if err != nil {
+			return domain.Operation{}, err
+		}
+		if project, err := c.store.GetProject(ctx, d.ProjectID); err != nil {
+			return domain.Operation{}, err
+		} else if project.Repository == "" {
+			return domain.Operation{}, noRepository(project)
+		}
 	}
-	return c.enqueue(ctx, actor, id, key, domain.OpUpdateDeployment, req, func(d domain.Deployment, pending []domain.Operation) (*domain.Operation, error) {
+	return c.enqueue(ctx, actor, id, key, domain.OpUpdateDeployment, &req, func(d domain.Deployment, pending []domain.Operation) (*domain.Operation, error) {
 		switch {
 		case len(pending) > 0:
 			return nil, busy(d)
 		case d.State == domain.StateExpired || d.ExpiredAt(c.store.Now()):
 			return nil, expired(d)
+		case d.Uploaded() && req.Ref == "" && req.Upload == "":
+			return nil, domain.Errorf(domain.CodeInvalidState, "%s was uploaded from a folder, so there is no branch to update it from", d.Name).
+				WithHint("upload the folder again: deployer update %s ./FOLDER", d.Name)
 		}
 		// Clear the previous build's log before the operation can run, so
 		// that whoever follows the new build reads only its output. A retried
@@ -227,8 +275,8 @@ func (c *Controller) Destroy(ctx context.Context, actor, id, key string) (domain
 type rule func(d domain.Deployment, pending []domain.Operation) (*domain.Operation, error)
 
 // enqueue queues an operation on a deployment after check accepts it.
-// request, if not nil, holds the operation's parameters.
-func (c *Controller) enqueue(ctx context.Context, actor, id, key string, kind domain.OperationKind, request any, check rule) (domain.Operation, error) {
+// request, if not nil, holds the parameters of an update.
+func (c *Controller) enqueue(ctx context.Context, actor, id, key string, kind domain.OperationKind, request *domain.UpdateDeploymentRequest, check rule) (domain.Operation, error) {
 	hash := store.RequestHash(kind, id)
 	var params json.RawMessage
 	if request != nil {
@@ -244,14 +292,21 @@ func (c *Controller) enqueue(ctx context.Context, actor, id, key string, kind do
 	}
 	var op domain.Operation
 	err := c.store.Tx(ctx, func(tx *store.Tx) error {
+		d, err := tx.Deployment(id)
+		if err != nil {
+			return err
+		}
+		if request != nil && request.Upload != "" {
+			digest, err := tx.UploadDigest(request.Upload, d.ProjectID)
+			if err != nil {
+				return err
+			}
+			hash = store.RequestHash(kind, id, domain.SourceUpload, digest)
+		}
 		if opID, found, err := tx.Idempotent(actor, key, hash); found || err != nil {
 			if err == nil {
 				op, err = tx.Operation(opID)
 			}
-			return err
-		}
-		d, err := tx.Deployment(id)
-		if err != nil {
 			return err
 		}
 		if d.State == domain.StateDestroyed {
@@ -279,6 +334,11 @@ func (c *Controller) enqueue(ctx context.Context, actor, id, key string, kind do
 		d.OperationID = op.ID
 		if err := tx.InsertOperation(op); err != nil {
 			return err
+		}
+		if request != nil && request.Upload != "" {
+			if err := tx.ClaimUpload(request.Upload, d.ProjectID, op.ID); err != nil {
+				return err
+			}
 		}
 		if err := tx.SaveDeployment(d); err != nil {
 			return err
@@ -344,12 +404,18 @@ func (c *Controller) Extend(ctx context.Context, actor, id string, by time.Durat
 
 // Branches lists a project's branches, reading them from the repository now.
 func (c *Controller) Branches(ctx context.Context, project domain.Project) ([]domain.Branch, error) {
+	if project.Repository == "" {
+		return nil, noRepository(project)
+	}
 	return c.source.Branches(ctx, project.Repository)
 }
 
 // VerifyProject queues a check that the server can read a project's
 // repository.
 func (c *Controller) VerifyProject(ctx context.Context, actor string, project domain.Project, key string) (domain.Operation, error) {
+	if project.Repository == "" {
+		return domain.Operation{}, noRepository(project)
+	}
 	hash := store.RequestHash(domain.OpVerifyProject, project.ID)
 	var op domain.Operation
 	err := c.store.Tx(ctx, func(tx *store.Tx) error {

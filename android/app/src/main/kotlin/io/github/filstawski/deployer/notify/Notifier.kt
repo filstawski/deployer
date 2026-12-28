@@ -21,7 +21,9 @@ import io.github.filstawski.deployer.model.TimeFormat
 import io.github.filstawski.deployer.model.durationLabel
 import io.github.filstawski.deployer.model.extendOptions
 import io.github.filstawski.deployer.model.formatDuration
+import io.github.filstawski.deployer.model.origin
 import io.github.filstawski.deployer.model.phoneTimes
+import io.github.filstawski.deployer.model.uploaded
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -62,7 +64,7 @@ class Notifier(private val context: Context) {
             when (alert) {
                 is Alert.Ready -> builder
                     .setContentTitle("${d.name} is live")
-                    .setContentText("${d.project} · ${d.ref}")
+                    .setContentText("${d.project} · ${d.origin}")
                     .addAction(0, "Open preview", viewUrl(d))
                 is Alert.Failed -> builder
                     .setContentTitle("${d.name} failed")
@@ -70,7 +72,7 @@ class Notifier(private val context: Context) {
                     .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(alert.error?.message, alert.error?.hint).joinToString("\n")))
                 is Alert.Updated -> builder
                     .setContentTitle("${d.name} was updated")
-                    .setContentText("Now at ${alert.commit.take(7)} on ${d.ref}")
+                    .setContentText(if (d.uploaded) "The folder was uploaded again." else "Now at ${alert.commit.take(7)} on ${d.ref}")
                     .addAction(0, "Open preview", viewUrl(d))
                 is Alert.UpdateFailed -> {
                     // A running deployment keeps its previous version; one that wasn't running stays failed.

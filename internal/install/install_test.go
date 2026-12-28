@@ -196,7 +196,8 @@ func TestInstallUpgradeUninstall(t *testing.T) {
 	if cfg := f.file(ConfigFile); !strings.Contains(cfg, "domain: previews.example.com") || !strings.Contains(cfg, "public_url: https://api.previews.example.com") {
 		t.Fatalf("server.yaml:\n%s", cfg)
 	}
-	if site := f.file(NginxFile); !strings.Contains(site, "server_name *.previews.example.com;") || !strings.Contains(site, "server_name api.previews.example.com;") || !strings.Contains(site, "proxy_pass http://127.0.0.1:8080;") {
+	if site := f.file(NginxFile); !strings.Contains(site, "server_name *.previews.example.com;") || !strings.Contains(site, "server_name api.previews.example.com;") || !strings.Contains(site, "proxy_pass http://127.0.0.1:8080;") ||
+		!strings.Contains(site, "location ~ ^/v1/projects/[^/]+/uploads(/|$)") || !strings.Contains(site, "client_max_body_size 32m;\n        proxy_pass http://127.0.0.1:7420;") {
 		t.Fatalf("nginx site:\n%s", site)
 	}
 	if link, _ := os.Readlink(filepath.Join(f.root, BinDir, "deployer")); link != "/opt/deployer/current/deployer" {

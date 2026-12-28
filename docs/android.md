@@ -75,7 +75,9 @@ deployer token revoke tok_3f9a2c7d1e5b
   server's `max_ttl` still allows. Update it to the latest commit of its branch,
   stop or start it, or destroy it. Update, stop, and destroy ask first. While it
   builds, including an update started from another device, the app shows the
-  end of the build log. A failed preview shows why, and the hint.
+  end of the build log. A failed preview shows why, and the hint. A preview of
+  [files](cli.md#deploying-a-folder) uploaded from a computer can be updated only
+  from a computer that has them, so the app doesn't offer it.
 - **Logs.** The app's output or the build log, following new lines as they
   arrive, and starting over when a new build begins. Scroll up to read;
   **Latest** jumps back. Copy or share the log (the newest 100,000 characters
