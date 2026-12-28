@@ -150,22 +150,48 @@ var exposePattern = regexp.MustCompile(`(?mi)^\s*EXPOSE\s+(\d+)`)
 
 func (a *app) initCommand() *cobra.Command {
 	var port int
-	var dockerfile, health string
+	var dockerfile, health, static string
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Create a deployer.yaml for the current repository",
-		Long: `Create a deployer.yaml in the current directory. The port is taken from the
-Dockerfile's EXPOSE instruction unless --port is given.`,
+		Long: `Create a deployer.yaml in the current directory.
+
+With a Dockerfile, the port is taken from its EXPOSE instruction unless --port
+is given. A site of plain files needs no Dockerfile: Deployer serves a folder
+with an index.html, which init finds by itself or takes from --static.`,
+		Example: `  deployer init
+  deployer init --port 3000 --health /
+  deployer init --static public`,
 		Args: exactArgs(0),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path := filepath.Join(a.env.WorkDir, config.RecipeFile)
 			if fileExists(path) {
 				return usage("%s already exists", config.RecipeFile).WithHint("check it with: deployer validate")
 			}
+			if static != "" {
+				for _, f := range []string{"dockerfile", "port", "health"} {
+					if cmd.Flags().Changed(f) {
+						return usage("--%s only applies to a Dockerfile; leave it out with --static", f)
+					}
+				}
+				return a.initStatic(path, static)
+			}
 			df, err := os.ReadFile(filepath.Join(a.env.WorkDir, dockerfile))
 			if errors.Is(err, os.ErrNotExist) {
-				return usage("no %s found; Deployer builds your app from a Dockerfile", dockerfile).
-					WithHint("add a Dockerfile, or point to one with --dockerfile")
+				found := ""
+				if !cmd.Flags().Changed("dockerfile") {
+					found = findStaticSite(a.env.WorkDir)
+				}
+				if found == "" {
+					return usage("no %s found; Deployer builds your app from a Dockerfile", dockerfile).
+						WithHint("add a Dockerfile, or point to one with --dockerfile; for a site of plain files, name its folder with --static")
+				}
+				if a.canPrompt() {
+					if err := a.askStatic(cmd, &found); err != nil {
+						return err
+					}
+				}
+				return a.initStatic(path, found)
 			}
 			if err != nil {
 				return err
@@ -202,7 +228,60 @@ Dockerfile's EXPOSE instruction unless --port is given.`,
 	cmd.Flags().IntVar(&port, "port", 0, "port the app listens on inside the container")
 	cmd.Flags().StringVar(&dockerfile, "dockerfile", "Dockerfile", "path of the Dockerfile")
 	cmd.Flags().StringVar(&health, "health", "/health", "path that returns a success status once the app is ready")
+	cmd.Flags().StringVar(&static, "static", "", "folder of files to serve without a Dockerfile, such as public")
 	return cmd
+}
+
+// findStaticSite returns the folder in dir that holds a site of plain files,
+// or "" when there is none. With a package.json, an index.html is usually the
+// source of a site that still has to be built, so nothing is assumed.
+func findStaticSite(dir string) string {
+	if fileExists(filepath.Join(dir, "package.json")) {
+		return ""
+	}
+	for _, folder := range []string{".", "public", "site", "www"} {
+		if _, err := config.StaticDir(dir, folder); err == nil {
+			return folder
+		}
+	}
+	return ""
+}
+
+// askStatic asks for the folder to serve, suggesting the one that was found.
+func (a *app) askStatic(cmd *cobra.Command, folder *string) error {
+	return a.ask(cmd.Context(), termui.Field{
+		Title: "Folder", Description: "Where your index.html is; visitors can see everything in this folder", Value: folder,
+		Validate: func(v string) error {
+			_, err := config.StaticDir(a.env.WorkDir, v)
+			return err
+		},
+	})
+}
+
+// initStatic writes the recipe of a static site to path.
+func (a *app) initStatic(path, folder string) error {
+	// Recipes use forward slashes on every platform.
+	folder = filepath.ToSlash(filepath.Clean(folder))
+	recipe := fmt.Sprintf(staticRecipeTemplate, folder)
+	r, err := config.ParseRecipe([]byte(recipe))
+	if err == nil {
+		_, err = r.Resolve(a.env.WorkDir)
+	}
+	if err != nil {
+		return usage("%v", err)
+	}
+	if err := os.WriteFile(path, []byte(recipe), 0o644); err != nil {
+		return err
+	}
+	return a.out.result(map[string]string{"path": path}, func() {
+		st, name := a.out.st, folder
+		if folder == "." {
+			name = "this folder"
+		}
+		a.out.success("Created %s (serves %s)", config.RecipeFile, name)
+		a.out.line("\nVisitors can see everything in %s, except names that start with a dot.", name)
+		a.out.line("\nNext:\n  1. Commit and push %s\n  2. Run %s", st.Bold(config.RecipeFile), st.Signal("deployer deploy"))
+	})
 }
 
 // askRecipe asks for the port and health check path that flags did not set,
@@ -247,11 +326,16 @@ func (a *app) askRecipe(cmd *cobra.Command, port *int, health *string) error {
 	return nil
 }
 
-const recipeTemplate = `# yaml-language-server: $schema=https://raw.githubusercontent.com/filstawski/deployer/main/schemas/deployer.schema.json
+const recipeHeader = `# yaml-language-server: $schema=https://raw.githubusercontent.com/filstawski/deployer/main/schemas/deployer.schema.json
 # Deployer project recipe: https://github.com/filstawski/deployer/blob/main/docs/projects.md
 version: 1
 source:
-  dockerfile: %s
+`
+
+const staticRecipeTemplate = recipeHeader + `  static: %s
+`
+
+const recipeTemplate = recipeHeader + `  dockerfile: %s
   context: .
 http:
   port: %d
@@ -275,6 +359,12 @@ func (a *app) validateCommand() *cobra.Command {
 			r, err := config.LoadRecipe(dir)
 			if err != nil {
 				return usage("%v", err)
+			}
+			if r.Source.Static != "" {
+				return a.out.result(map[string]any{"valid": true, "static": r.Source.Static}, func() {
+					a.out.success("%s is valid", config.RecipeFile)
+					a.out.fields([][2]string{{"  Static folder", r.Source.Static}})
+				})
 			}
 			summary := map[string]any{"valid": true, "dockerfile": r.Source.Dockerfile, "context": r.Source.Context,
 				"port": r.HTTP.Port, "health_path": r.HTTP.Healthcheck.Path, "health_timeout": r.HTTP.Healthcheck.Timeout.D().String()}

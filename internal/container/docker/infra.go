@@ -77,6 +77,7 @@ func (d *Docker) EnsureGateway(ctx context.Context) (*gateway.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gateway image %s not found; build it with make gateway-image: %w", image, err)
 	}
+	d.gatewayImage = image
 	user := strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 	args := []string{"--listen", "0.0.0.0:8080", "--control-listen", "0.0.0.0:8081", "--token-file", "/run/deployer/gateway.token", "--scheme", g.PublicScheme}
 	spec, _ := json.Marshal([]any{strings.TrimSpace(imageID), args, g.Listen, g.ControlListen, user})

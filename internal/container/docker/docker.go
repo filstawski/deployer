@@ -49,6 +49,8 @@ type Docker struct {
 	opts    Options
 	gateway string
 	builder string
+	// gatewayImage is set by EnsureGateway. Static sites are built on it.
+	gatewayImage string
 }
 
 var _ container.Runtime = (*Docker)(nil)
@@ -103,10 +105,11 @@ func missing(output string) bool {
 
 // Build implements container.Runtime.
 func (d *Docker) Build(ctx context.Context, spec container.BuildSpec, log io.Writer) (string, error) {
-	args := []string{"buildx", "build", "--builder", d.builder, "--load", "--progress", "plain",
-		"--tag", imageName(spec.DeploymentID), "--file", spec.Dockerfile}
-	args = append(args, d.labels(spec.DeploymentID)...)
-	if _, err := d.run(ctx, log, append(args, spec.Context)...); err != nil {
+	build := d.buildDockerfile
+	if spec.Static != "" {
+		build = d.buildStatic
+	}
+	if err := build(ctx, spec, log); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -114,6 +117,15 @@ func (d *Docker) Build(ctx context.Context, spec container.BuildSpec, log io.Wri
 	}
 	out, err := d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", imageName(spec.DeploymentID))
 	return strings.TrimSpace(out), err
+}
+
+// buildDockerfile builds a project's own Dockerfile in the dedicated builder.
+func (d *Docker) buildDockerfile(ctx context.Context, spec container.BuildSpec, log io.Writer) error {
+	args := []string{"buildx", "build", "--builder", d.builder, "--load", "--progress", "plain",
+		"--tag", imageName(spec.DeploymentID), "--file", spec.Dockerfile}
+	args = append(args, d.labels(spec.DeploymentID)...)
+	_, err := d.run(ctx, log, append(args, spec.Context)...)
+	return err
 }
 
 // Start implements container.Runtime.

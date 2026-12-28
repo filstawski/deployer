@@ -21,7 +21,7 @@ Deployer is two binaries and a few Docker resources on one Linux server.
 | `deployerd serve` | The controller: API, database, operations, builds, lifecycle. Runs as the `deployer` user under systemd. | Docker socket, which is root-equivalent. |
 | Gateway | `deployerd gateway` in a container. Routes visitors to previews and serves status pages. | No Docker access and no database. A control token, and membership in each preview's network. |
 | Builder | A dedicated BuildKit container (`docker buildx`), limited to 2 CPUs and 2 GiB. | Builds images; never runs them. |
-| Previews | One container per deployment, on its own internal network. | Resource limits, reduced capabilities, no egress by default. |
+| Previews | One container per deployment, on its own internal network. For a static site, it runs `deployerd static`. | Resource limits, reduced capabilities, no egress by default. |
 | nginx | Terminates TLS for `*.domain` and `api.domain`. Already present on the host. | — |
 
 ## Code layout
@@ -35,6 +35,7 @@ internal/controller           Deployment lifecycle: actions, operation handlers,
 internal/operations           Durable operation dispatcher
 internal/container            Runtime interface; docker/ implements it with the Docker CLI
 internal/gateway              Preview routing, status pages, control API and client
+internal/static               The file server inside static sites' containers
 internal/git, internal/github Source fetching and the GitHub App
 internal/api, internal/client HTTP API server and typed client
 internal/cli                  The deployer command
@@ -72,7 +73,10 @@ the CLI binary contains no server code.
 2. **Build.** A handler waits for a build slot, fetches the exact commit into a
    fresh directory with an isolated Git configuration, loads `deployer.yaml`,
    and builds the image. The commit and image ID are recorded as soon as they
-   are known.
+   are known. For `source.static`, the image is the gateway's image plus the
+   folder's files, so nothing is downloaded and no code from the repository
+   runs. Docker's own builder makes it, because the dedicated one can't see
+   local images. From here on, a static site is a preview like any other.
 3. **Start.** The handler creates the deployment's internal network, attaches the
    gateway to it, and creates and starts the container with resource limits and
    the injected environment.
@@ -181,7 +185,9 @@ route table, the gateway answers 503 for every host.
   checkout. Git runs without hooks, credential helpers, or redirects, over HTTPS
   only. `.git` is removed before building. GitHub tokens go to Git through a
   repository-scoped HTTP header in the environment, never in arguments, URLs,
-  files, or the build context.
+  files, or the build context. A static site serves only its folder: names
+  starting with a dot are left out, and links leading out of it are not
+  followed.
 - **Previews are isolated from each other.** Each has its own internal network
   without a host address, shared only with the gateway. Containers have no
   published ports, resource limits, reduced capabilities, and

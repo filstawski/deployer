@@ -27,6 +27,7 @@ type Runtime struct {
 	images  map[string]map[string]bool // Deployment ID → image IDs.
 	image   map[string]string          // Deployment ID → the running image.
 	env     map[string]map[string]string
+	built   map[string]container.BuildSpec // Deployment ID → its latest build.
 	builds  int
 
 	// BuildErr makes builds fail.
@@ -45,7 +46,7 @@ var _ container.Runtime = (*Runtime)(nil)
 
 // NewRuntime returns an empty runtime.
 func NewRuntime() *Runtime {
-	return &Runtime{running: map[string]bool{}, images: map[string]map[string]bool{}, image: map[string]string{}, env: map[string]map[string]string{}}
+	return &Runtime{running: map[string]bool{}, images: map[string]map[string]bool{}, image: map[string]string{}, env: map[string]map[string]string{}, built: map[string]container.BuildSpec{}}
 }
 
 // Set changes the runtime's behavior under its lock.
@@ -61,6 +62,7 @@ func (r *Runtime) Build(ctx context.Context, spec container.BuildSpec, log io.Wr
 	fmt.Fprintln(log, "step 2/2")
 	r.mu.Lock()
 	r.builds++
+	r.built[spec.DeploymentID] = spec
 	block, gate, err := r.BlockBuild == spec.DeploymentID, r.Gate, r.BuildErr
 	r.mu.Unlock()
 	if block {
@@ -183,6 +185,13 @@ func (r *Runtime) Env(id string) map[string]string {
 	return r.env[id]
 }
 
+// Built returns what a deployment's latest build was asked to build.
+func (r *Runtime) Built(id string) container.BuildSpec {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.built[id]
+}
+
 // Builds returns the number of builds run.
 func (r *Runtime) Builds() int {
 	r.mu.Lock()
@@ -240,8 +249,12 @@ func (f *Router) Route(host string) (gateway.Route, bool) {
 // Recipe is a valid deployer.yaml for the fake source.
 const Recipe = "version: 1\nsource:\n  dockerfile: Dockerfile\nhttp:\n  port: 3000\n  healthcheck:\n    timeout: 1s\nenvironment:\n  NODE_ENV: production\n"
 
-// Source writes a checkout containing Recipe and a Dockerfile. The ref
-// "missing" does not exist.
+// StaticRecipe is a valid deployer.yaml for a static site. Source has the
+// folder it names.
+const StaticRecipe = "version: 1\nsource:\n  static: public\n"
+
+// Source writes a checkout containing Recipe, a Dockerfile, and a static site
+// in public. The ref "missing" does not exist.
 type Source struct {
 	mu      sync.Mutex
 	recipe  string
@@ -283,6 +296,8 @@ func (s *Source) Fetch(_ context.Context, _, ref, pinned, dest string) (string, 
 		os.WriteFile(filepath.Join(dest, "deployer.yaml"), []byte(recipe), 0o644)
 	}
 	os.WriteFile(filepath.Join(dest, "Dockerfile"), []byte("FROM scratch\n"), 0o644)
+	os.MkdirAll(filepath.Join(dest, "public"), 0o755)
+	os.WriteFile(filepath.Join(dest, "public", "index.html"), []byte("<h1>Shop</h1>\n"), 0o644)
 	switch {
 	case pinned != "":
 		return pinned, nil

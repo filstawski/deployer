@@ -141,8 +141,9 @@ has an `error`. An update shows its parameters as `request`, such as
 | `deployer project show NAME --json` | The project. |
 | `deployer project verify NAME --json` | The operation; exit 1 if the server can't read the repository. |
 | `deployer project remove NAME --yes --json` | Only works once it has no live deployments. |
-| `deployer validate [DIR] --json` | `{"valid": true, "dockerfile", "context", "port", "health_path", "health_timeout"}`, or exit 2 with the problem. Reads local files from DIR, the repository root (default: the current directory). |
-| `deployer init [--port N] [--health PATH] --json` | Writes `deployer.yaml`: `{"path": "..."}`. |
+| `deployer validate [DIR] --json` | `{"valid": true, "dockerfile", "context", "port", "health_path", "health_timeout"}`, or `{"valid": true, "static"}` for static files, or exit 2 with the problem. Reads local files from DIR, the repository root (default: the current directory). |
+| `deployer init [--port N] [--health PATH] --json` | Writes `deployer.yaml`: `{"path": "..."}`. Without a Dockerfile, it looks for a folder of static files. |
+| `deployer init --static FOLDER --json` | Writes a `deployer.yaml` that serves FOLDER without a Dockerfile. |
 
 ## Other
 

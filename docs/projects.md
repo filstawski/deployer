@@ -1,7 +1,9 @@
 # Preparing a project
 
-Deployer builds your app from a Dockerfile and runs it as one HTTP service. A
-repository needs three things:
+Deployer builds your app from a Dockerfile and runs it as one HTTP service. If
+your site is plain HTML files, you don't need a Dockerfile: see
+[static files](#static-files). For everything else, a repository needs three
+things:
 
 1. a **Dockerfile** that builds the app and starts it;
 2. an app that **listens on `0.0.0.0`** on a known port inside the container;
@@ -33,17 +35,46 @@ http:
     timeout: 90s
 ```
 
-The first line enables completion and validation in editors that use the YAML
-language server, such as VS Code with the Red Hat YAML extension.
+The first line of the file enables completion and validation in editors that use
+the YAML language server, such as VS Code with the Red Hat YAML extension.
+
+## Static files
+
+For a folder of HTML, CSS, images, and other files that need no build, name the
+folder. Deployer serves it, without a Dockerfile, port, or health check:
+
+```yaml
+version: 1
+source:
+  static: public
+```
+
+`deployer init` writes this file when there is no Dockerfile and it finds an
+`index.html` at the top of the repository or in `public`, `site`, or `www`. For
+another folder, use `deployer init --static FOLDER`.
+
+- **The folder needs an `index.html`**, the page the preview opens with.
+- **Everything in the folder is public**, except names that start with a dot,
+  such as `.env`. `.well-known` is served. With `static: .`, that includes every
+  file in the repository, so a folder of its own is safer.
+- `/about` also finds `about.html`, and `/docs` leads to `docs/index.html`.
+  Folders without an `index.html` are not listed.
+- Pages that don't exist show your `404.html`, if the folder has one.
+  `deployer logs NAME` lists them, which helps to find broken links.
+
+Deployer doesn't run a build for static files. If your site has to be built
+first, for example with `npm run build`, or uses client-side routing, use
+[a Dockerfile](#static-site-with-a-build).
 
 ## Reference
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `version` | required | Always `1`. |
-| `source.dockerfile` | required | Path of the Dockerfile, relative to the repository root. |
+| `source.dockerfile` | required, unless `source.static` is set | Path of the Dockerfile, relative to the repository root. |
 | `source.context` | `.` | Build context directory, relative to the repository root. |
-| `http.port` | required | Port the app listens on inside the container. |
+| `source.static` | none | Folder of files to serve without a Dockerfile, relative to the repository root. `source.dockerfile`, `source.context`, `http`, and `environment` can't be used with it. |
+| `http.port` | required with a Dockerfile | Port the app listens on inside the container. |
 | `http.healthcheck.path` | `/health` | Path checked before the preview receives traffic. |
 | `http.healthcheck.timeout` | `90s` | How long the app may take to become healthy, from `1s` to `5m`. |
 | `environment` | none | Plain environment variables for the app. |
@@ -81,7 +112,7 @@ from inside the preview's network until it gets a status below 400. The
 lifetime starts at that moment. Visitors see a progress page until then.
 
 A dedicated endpoint that answers quickly once the app can serve requests works
-best. `/` is fine for static sites. If the check doesn't pass within the
+best. `/` is fine for sites without one. If the check doesn't pass within the
 timeout, the deployment fails with `HEALTHCHECK_FAILED`. The two usual causes:
 
 - **The app listens on `127.0.0.1` or `localhost`.** That address only exists
@@ -128,9 +159,10 @@ node_modules
 dist
 ```
 
-### Static site
+### Static site with a build
 
-Build the site, then serve the output with nginx:
+Build the site, then serve the output with nginx. A site that needs no build
+can use [`source.static`](#static-files) instead.
 
 ```dockerfile
 FROM node:22-alpine AS build

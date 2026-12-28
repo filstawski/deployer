@@ -31,7 +31,8 @@ import (
 
 // fixtureSource serves the hello example as a prebuilt binary, so builds
 // don't depend on pulling a Go toolchain image. Each ref gets its own commit.
-// The ref "broken" starts a program that doesn't exist.
+// The ref "broken" starts a program that doesn't exist, and "site" is a static
+// site.
 type fixtureSource struct{ binary []byte }
 
 func (s fixtureSource) Fetch(_ context.Context, _, ref, pinned, dest string) (string, error) {
@@ -44,8 +45,23 @@ func (s fixtureSource) Fetch(_ context.Context, _, ref, pinned, dest string) (st
 	if ref == "broken" {
 		files["Dockerfile"] = "FROM scratch\nCOPY hello /hello\nENTRYPOINT [\"/missing\"]\n"
 	}
+	if ref == "site" {
+		files = map[string]string{
+			"deployer.yaml":          "version: 1\nsource:\n  static: public\n",
+			"private.txt":            "outside the folder",
+			"public/index.html":      "<h1>Static home</h1>",
+			"public/about.html":      "About us",
+			"public/docs/index.html": "The docs",
+			"public/style.css":       "body { margin: 0 }",
+			"public/.env":            "SECRET=1",
+			// It would leave out most of the site if Docker read it.
+			"public/.dockerignore": "*.html\ndocs\n",
+		}
+	}
 	for name, body := range files {
-		os.WriteFile(filepath.Join(dest, name), []byte(body), 0o644)
+		path := filepath.Join(dest, filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		os.WriteFile(path, []byte(body), 0o644)
 	}
 	os.WriteFile(filepath.Join(dest, "hello"), s.binary, 0o755)
 	if pinned != "" {
@@ -262,6 +278,41 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("alpha has %d images after the broken update", n)
 	}
 	t.Log("a failed update kept the previous version")
+
+	// A static site needs no Dockerfile. Only its folder is served.
+	var site domain.CreateDeploymentResponse
+	json.Unmarshal([]byte(deployer("deploy", "hello", "--ref", "site", "--name", "site")), &site)
+	for path, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		"/": {200, "Static home"}, "/about": {200, "About us"}, "/docs": {200, "The docs"}, "/style.css": {200, "margin"},
+		"/.env": {404, "Page not found"}, "/private.txt": {404, "Page not found"}, "/deployer.yaml": {404, "Page not found"},
+	} {
+		if code, body := visit("site.e2e.localhost", path); code != want.status || !strings.Contains(body, want.body) {
+			t.Errorf("static site %s: %d %s", path, code, body)
+		}
+	}
+	if logs := deployer("logs", "site"); !strings.Contains(logs, "serving static files") || !strings.Contains(logs, "path=/private.txt") {
+		t.Errorf("static site log: %s", logs)
+	}
+	deployer("stop", "site")
+	deployer("start", "site")
+	if code, body := visit("site.e2e.localhost", "/"); code != 200 || !strings.Contains(body, "Static home") {
+		t.Errorf("restarted static site: %d %s", code, body)
+	}
+	// The same preview can become an app with a Dockerfile, and back.
+	for _, next := range []struct{ ref, body string }{{"design/d", `"path":"/"`}, {"site", "Static home"}} {
+		deployer("update", "site", "--ref", next.ref)
+		if code, body := visit("site.e2e.localhost", "/"); code != 200 || !strings.Contains(body, next.body) {
+			t.Errorf("site updated to %s: %d %s", next.ref, code, body)
+		}
+	}
+	deployer("destroy", "site", "--yes")
+	if left := run(t, nil, "docker", "image", "ls", "--all", "--quiet", "--filter", "label=io.deployer.deployment="+site.Deployment.ID); left != "" {
+		t.Errorf("images of the destroyed static site remain: %s", left)
+	}
+	t.Log("served a static site without a Dockerfile")
 
 	deployer("destroy", "beta", "--yes")
 	if code, body := visit("beta.e2e.localhost", "/"); code != 404 || !strings.Contains(body, "not found") {
