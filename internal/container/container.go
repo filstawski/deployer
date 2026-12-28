@@ -7,11 +7,14 @@ import (
 	"io"
 )
 
-// BuildSpec describes one image build.
+// BuildSpec describes one image build: from a Dockerfile, or of a static site.
 type BuildSpec struct {
 	DeploymentID string
 	Dockerfile   string // Absolute path inside the checkout.
 	Context      string // Absolute path of the build context directory.
+	// Static is the absolute path of a folder to serve as a website on
+	// config.StaticPort. Dockerfile and Context are then empty.
+	Static string
 }
 
 // RunSpec describes one application container.

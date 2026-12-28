@@ -178,6 +178,34 @@ func TestDeploymentLifecycle(t *testing.T) {
 	h.wait(again.Operation.ID)
 }
 
+func TestStaticSite(t *testing.T) {
+	h := newHarness(t)
+	h.source.SetRecipe(fakes.StaticRecipe)
+	resp := h.deploy(domain.CreateDeploymentRequest{Ref: "main"})
+	if op := h.wait(resp.Operation.ID); op.Status != domain.OpSucceeded {
+		t.Fatalf("create: %+v", op.Error)
+	}
+	d := h.get(resp.Deployment.ID)
+	if spec := h.runtime.Built(d.ID); filepath.Base(spec.Static) != "public" || spec.Dockerfile != "" || spec.Context != "" {
+		t.Fatalf("built: %+v", spec)
+	}
+	if d.State != domain.StateRunning || d.Port != config.StaticPort || d.HealthPath != "/" {
+		t.Fatalf("static deployment: %+v", d)
+	}
+
+	// The next version may be an app with a Dockerfile.
+	h.source.SetRecipe(fakes.Recipe)
+	h.source.Push("main")
+	op, err := h.ctrl.Update(context.Background(), "tok_1", d.ID, "", domain.UpdateDeploymentRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wait(op.ID)
+	if d = h.get(d.ID); d.State != domain.StateRunning || d.Port != 3000 || d.HealthPath != "/health" || h.runtime.Built(d.ID).Static != "" {
+		t.Fatalf("after the update: %+v", d)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	h := newHarness(t)
 

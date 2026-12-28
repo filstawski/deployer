@@ -135,7 +135,8 @@ irm https://github.com/filstawski/deployer/releases/latest/download/install.ps1 
 deployer login https://api.previews.example.com
 ```
 
-**3. Deploy.** In a repository that has a Dockerfile:
+**3. Deploy.** In a repository that has a Dockerfile, or a folder of plain HTML
+files:
 
 ```sh
 deployer init        # writes deployer.yaml; commit and push it
@@ -184,7 +185,15 @@ environment:
   NODE_ENV: production
 ```
 
-The app receives `PORT`, `DEPLOYER_URL`, `DEPLOYER_REF`, `DEPLOYER_COMMIT`, and
+Plain HTML files need no Dockerfile. Name their folder, and Deployer serves it:
+
+```yaml
+version: 1
+source:
+  static: public
+```
+
+An app receives `PORT`, `DEPLOYER_URL`, `DEPLOYER_REF`, `DEPLOYER_COMMIT`, and
 `DEPLOYER_DEPLOYMENT_ID`. [Preparing a project](docs/projects.md) has examples
 for Node.js, static sites, and monorepos.
 
@@ -207,8 +216,8 @@ for Node.js, static sites, and monorepos.
 
 Deployer is young. It currently supports:
 
-- one public HTTP service per preview, built from a Dockerfile (no Compose, no
-  prebuilt images yet);
+- one public HTTP service per preview, built from a Dockerfile, or a folder of
+  static files (no Compose, no prebuilt images yet);
 - public HTTPS Git repositories, and private ones on GitHub;
 - plain environment variables (no secret store yet), and no outbound network
   access from apps at runtime unless the server enables it;

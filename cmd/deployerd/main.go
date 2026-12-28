@@ -1,5 +1,6 @@
 // Command deployerd is the Deployer controller. It also runs the preview
-// gateway inside the gateway container.
+// gateway inside the gateway container, and serves the files of static sites
+// inside theirs.
 package main
 
 import (
@@ -78,6 +79,19 @@ func root() *cobra.Command {
 	gateway.Flags().StringVar(&gw.TokenFile, "token-file", "/run/deployer/gateway.token", "control API token file")
 	gateway.Flags().StringVar(&gw.Scheme, "scheme", "https", "scheme visitors use, sent as X-Forwarded-Proto")
 
+	var staticListen string
+	static := &cobra.Command{
+		Use:    "static DIR",
+		Short:  "Serve a folder of files (inside a static site's container)",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// People read this output with deployer logs.
+			return daemon.Static(cmd.Context(), args[0], staticListen, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+		},
+	}
+	static.Flags().StringVar(&staticListen, "listen", fmt.Sprintf("0.0.0.0:%d", config.StaticPort), "address to serve on")
+
 	var name, role, output string
 	var ttl time.Duration
 	tokenCreate := &cobra.Command{
@@ -152,6 +166,6 @@ if the database is busy.`,
 		Args:  cobra.NoArgs,
 		Run:   func(*cobra.Command, []string) { fmt.Println(version.Version) },
 	}
-	root.AddCommand(serve, gateway, token, cleanup, ver)
+	root.AddCommand(serve, gateway, static, token, cleanup, ver)
 	return root
 }

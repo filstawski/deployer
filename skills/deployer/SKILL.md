@@ -1,6 +1,6 @@
 ---
 name: deployer
-description: Deploy Git branches as temporary preview environments with the Deployer CLI (`deployer`). Use when asked to deploy a branch or pull request for review, share a preview URL, prepare a project for Deployer (Dockerfile and deployer.yaml), check, extend, stop, or remove previews, or debug a preview whose build or health check failed.
+description: Deploy Git branches as temporary preview environments with the Deployer CLI (`deployer`). Use when asked to deploy a branch or pull request for review, share a preview URL, prepare a project for Deployer (deployer.yaml, and a Dockerfile unless it is plain HTML), check, extend, stop, or remove previews, or debug a preview whose build or health check failed.
 ---
 
 # Deployer
@@ -73,7 +73,19 @@ deployer validate --json
 ```
 
 If it reports that `deployer.yaml` is missing or invalid, create or fix the
-recipe following [references/recipes.md](references/recipes.md). The essentials:
+recipe following [references/recipes.md](references/recipes.md).
+
+A site of plain files that needs no build takes only the folder that holds its
+`index.html`. `deployer init --static public --json` writes it. Everything in the
+folder becomes public, so check it for private files first:
+
+```yaml
+version: 1
+source:
+  static: public
+```
+
+Everything else needs these essentials:
 
 - a Dockerfile that builds the app and starts it;
 - the app listens on `0.0.0.0` (not `localhost`) on the port in `deployer.yaml`,

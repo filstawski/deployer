@@ -143,7 +143,7 @@ func (c *Controller) build(ctx context.Context, d domain.Deployment, o buildOpti
 	fmt.Fprintf(logFile, "Building %s at %s\n", o.ref, commit)
 	buildCtx, cancel := context.WithTimeout(ctx, c.cfg.Deployments.BuildTimeout.D())
 	defer cancel()
-	image, err := c.runtime.Build(buildCtx, container.BuildSpec{DeploymentID: d.ID, Dockerfile: recipe.Dockerfile, Context: recipe.Context},
+	image, err := c.runtime.Build(buildCtx, container.BuildSpec{DeploymentID: d.ID, Dockerfile: recipe.Dockerfile, Context: recipe.Context, Static: recipe.Static},
 		&execx.LimitedWriter{W: logFile, N: maxBuildLog})
 	switch {
 	case errors.Is(buildCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:

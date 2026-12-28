@@ -25,6 +25,12 @@ also check that the committed and pushed version matches: `git status`, then
 `git log origin/BRANCH -1`. Fix the file using [recipes.md](recipes.md), commit,
 push, and deploy again.
 
+| Message | Fix |
+| --- | --- |
+| `FOLDER has no index.html` | `source.static` must name the folder that holds the site's `index.html`. If the site has to be built first, use a Dockerfile. |
+| `http: only applies to a Dockerfile`, and similar | Static files take no port, health check, or variables. Remove those fields. |
+| `field static not found` | The server is older than static sites. Tell the user; an administrator can upgrade it. A Dockerfile works meanwhile. |
+
 ### BUILD_FAILED: the Docker build failed
 
 Read the end of the build log:
@@ -130,7 +136,8 @@ Deploy again once. If it repeats, report it to the user.
 | Old code is shown | A preview doesn't follow its branch by itself. Push, then run `deployer update NAME --json`. Compare `deployment.commit` with `git rev-parse origin/BRANCH`. |
 | `Bad Request (400)` or `Invalid host header` | The framework rejects the preview host. Allow the preview domain (Django `ALLOWED_HOSTS`, Vite `preview.allowedHosts` or `server.allowedHosts`, Rails `config.hosts`). |
 | Redirect loops, or `http://` links | The app doesn't trust the proxy. Trust `X-Forwarded-Proto`: Express `app.set("trust proxy", true)`, Django `SECURE_PROXY_SSL_HEADER`. |
-| Client-side routes show 404 after a reload | The static server needs a fallback to `index.html`; see the Vite template in [recipes.md](recipes.md). |
+| Client-side routes show 404 after a reload | The static server needs a fallback to `index.html`, which `source.static` doesn't have; see the Vite template in [recipes.md](recipes.md). |
+| A file of a static site shows 404 | `deployer logs NAME --json` lists the missing paths. Check the spelling and case, that the file is committed inside the folder, and that no part of its path starts with a dot. |
 | Features that call external services fail | There's no outbound network at runtime. Use mocks or sample data. |
 | Data disappeared | Data lasts only as long as the deployment's container. A new deploy, and an update, start with the image's files. |
 

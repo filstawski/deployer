@@ -47,7 +47,7 @@ At a terminal, the other commands ask for what you leave out instead of failing:
 | `deployer extend` | How long, when `--by` is missing. |
 | `deployer destroy` | Confirmation, unless you pass `--yes`. |
 | `deployer login` | The server URL and the token. |
-| `deployer init` | The port and health check path, pre-filled from the Dockerfile. |
+| `deployer init` | The port and health check path, pre-filled from the Dockerfile. Without a Dockerfile, the folder of static files to serve. |
 
 Flags answer questions in advance, so `deployer deploy --ref main` only asks
 for the name and lifetime, and `deployer deploy -y` asks nothing. In a form,
@@ -263,7 +263,8 @@ are converted to HTTPS automatically. Private GitHub repositories need the
 [GitHub connection](github.md). Other private Git hosts are not supported yet.
 
 `deployer init` and `deployer validate` work locally on `deployer.yaml`; see
-[preparing a project](projects.md).
+[preparing a project](projects.md). For a site of plain files,
+`deployer init --static public` names the folder to serve.
 
 ## Tokens
 

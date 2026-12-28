@@ -5,7 +5,10 @@
   "description": "Describes how Deployer builds and runs a repository. See docs/projects.md.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "source", "http"],
+  "required": ["version", "source"],
+  "if": { "properties": { "source": { "required": ["static"] } } },
+  "then": { "properties": { "http": false, "environment": false } },
+  "else": { "required": ["http"] },
   "properties": {
     "version": { "const": 1 },
     "project": {
@@ -15,7 +18,10 @@
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["dockerfile"],
+      "oneOf": [
+        { "required": ["dockerfile"] },
+        { "required": ["static"], "properties": { "context": false } }
+      ],
       "properties": {
         "dockerfile": {
           "type": "string",
@@ -26,6 +32,11 @@
           "type": "string",
           "default": ".",
           "description": "Build context directory, relative to the repository root."
+        },
+        "static": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Folder of files with an index.html that Deployer serves without a Dockerfile, relative to the repository root. Everything in it is public, except names starting with a dot."
         }
       }
     },

@@ -22,6 +22,7 @@ cd android && ./gradlew testDebugUnitTest lintDebug   # the Android app; run aft
 | Deployment behavior (build, start, stop, expiry) | `internal/controller` |
 | How operations are queued or retried | `internal/operations` |
 | Docker commands, containers, networks | `internal/container/docker` |
+| How static sites are served | `internal/static`; their image in `internal/container/docker/static.go` |
 | Visitor pages and routing | `internal/gateway`, page markup in `internal/webui` |
 | `deployer.yaml` or `server.yaml` fields | `internal/config`, `schemas/`, `docs/projects.md` or `docs/installation.md` |
 | Database schema | `internal/store/migrations.go`: append a migration, never edit a released one |

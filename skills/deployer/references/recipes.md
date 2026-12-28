@@ -1,7 +1,9 @@
 # Preparing a project for Deployer
 
 Deployer builds one Docker image from the repository and runs it as one HTTP
-service. A project needs:
+service. Plain HTML files are the exception: they need only
+[the name of their folder](#plain-html-without-a-build-step). Every other project
+needs:
 
 1. a **Dockerfile** that builds the app and starts it;
 2. an app that **listens on `0.0.0.0`** on a known port inside the container;
@@ -30,10 +32,11 @@ environment:               # optional plain variables; never secrets
 | Field | Default | Notes |
 | --- | --- | --- |
 | `version` | required | Always `1`. |
-| `source.dockerfile` | required | Must exist inside the repository. |
+| `source.dockerfile` | required, or `source.static` | Must exist inside the repository. |
 | `source.context` | `.` | Can differ from the Dockerfile's directory, for monorepos. |
-| `http.port` | required | Must match what the app actually listens on. |
-| `http.healthcheck.path` | `/health` | Use `/` for static sites. |
+| `source.static` | none | A folder with an `index.html` that Deployer serves itself. Leave out `dockerfile`, `context`, `http`, and `environment`. |
+| `http.port` | required with a Dockerfile | Must match what the app actually listens on. |
+| `http.healthcheck.path` | `/health` | Use `/` if the app has no health route. |
 | `http.healthcheck.timeout` | `90s` | Raise it for apps that start slowly, up to `5m`. |
 | `environment` | none | At most 100 names. `PORT` and `DEPLOYER_*` are reserved. |
 | `http.service` | `web` | Reserved; leave it out. |
@@ -182,14 +185,24 @@ Change `/app/dist` to the framework's output directory if it differs, for exampl
 
 ### Plain HTML without a build step
 
-```dockerfile
-FROM nginx:1.27-alpine
-COPY . /usr/share/nginx/html
-EXPOSE 80
+No Dockerfile is needed. This is the whole `deployer.yaml`:
+
+```yaml
+version: 1
+source:
+  static: public
 ```
 
-Use `port: 80` and `path: /`. Keep `.git`, `Dockerfile`, and `deployer.yaml` out
-with `.dockerignore`.
+`deployer init --static public --json` writes it.
+
+- The folder must contain an `index.html`. Use `static: .` when it is at the top of
+  the repository.
+- Everything in the folder is public, except names starting with a dot. Prefer a
+  folder that holds only the site, and never point it at private files.
+- `/about` finds `about.html`, `/docs` leads to `docs/index.html`, and missing pages
+  show `404.html` if there is one.
+- No build runs, and there is no fallback to `index.html` for client-side routes.
+  Use the template above for sites that need either.
 
 ### Python (FastAPI, Flask, Django)
 
@@ -262,6 +275,8 @@ build
 ```
 
 ## Checklist before deploying
+
+For static files, only the last two apply.
 
 - The Dockerfile builds: `docker build .`, when Docker is available locally.
 - The app listens on `0.0.0.0` and on the port in `deployer.yaml`.

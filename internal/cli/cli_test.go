@@ -346,6 +346,82 @@ func TestInitAndValidate(t *testing.T) {
 	h.ok("validate")
 }
 
+func TestInitStatic(t *testing.T) {
+	page := func(dir string, names ...string) {
+		for _, name := range names {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			os.WriteFile(path, []byte("<h1>Hi</h1>"), 0o644)
+		}
+	}
+	recipe := func(h *harness) string {
+		b, _ := os.ReadFile(filepath.Join(h.dir, "deployer.yaml"))
+		return string(b)
+	}
+
+	// Without a Dockerfile, a folder with an index.html is a static site.
+	h := newHarness(t)
+	page(h.dir, "public/index.html")
+	if out := h.ok("init").stdout; !strings.Contains(out, "serves public") || !strings.Contains(recipe(h), "  static: public\n") {
+		t.Fatalf("init: %s\n%s", out, recipe(h))
+	}
+	var summary map[string]any
+	h.ok("validate", "--json").json(t, &summary)
+	if len(summary) != 2 || summary["valid"] != true || summary["static"] != "public" {
+		t.Fatalf("validate: %v", summary)
+	}
+	if out := h.ok("validate").stdout; !strings.Contains(out, "public") || strings.Contains(out, "Dockerfile") {
+		t.Fatalf("validate: %s", out)
+	}
+
+	// The page at the top wins over a folder's.
+	h.dir = t.TempDir()
+	page(h.dir, "index.html", "public/index.html")
+	if out := h.ok("init").stdout; !strings.Contains(out, "serves this folder") || !strings.Contains(recipe(h), "  static: .\n") {
+		t.Fatalf("init: %s\n%s", out, recipe(h))
+	}
+
+	// A site that still has to be built isn't guessed at, but can be named.
+	h.dir = t.TempDir()
+	page(h.dir, "index.html", "package.json", "web/dist/index.html")
+	if r := h.run("", "init"); r.code != ExitUsage || !strings.Contains(r.stderr, "--static") {
+		t.Fatalf("init with package.json: %d %s", r.code, r.stderr)
+	}
+	for flags, want := range map[string]string{
+		"--static web":                      "no index.html",
+		"--static missing":                  "does not exist",
+		"--static .. ":                      "outside",
+		"--static web/dist --port 80":       "--port only applies",
+		"--static web/dist --dockerfile Df": "--dockerfile only applies",
+	} {
+		if r := h.run("", append([]string{"init"}, strings.Fields(flags)...)...); r.code != ExitUsage || !strings.Contains(r.stderr, want) || recipe(h) != "" {
+			t.Errorf("init %s: %d %s", flags, r.code, r.stderr)
+		}
+	}
+	h.ok("init", "--static", "."+string(filepath.Separator)+filepath.Join("web", "dist")+string(filepath.Separator))
+	if !strings.Contains(recipe(h), "  static: web/dist\n") {
+		t.Fatalf("recipe:\n%s", recipe(h))
+	}
+
+	// At a terminal, init asks, with the folder it found filled in.
+	h.dir = t.TempDir()
+	page(h.dir, "index.html", "landing/index.html")
+	p := &fakePrompter{t: t}
+	if r := h.interactive(p, "init"); r.code != 0 || !slices.Equal(p.asked, []string{"Folder"}) || !strings.Contains(recipe(h), "static: .\n") {
+		t.Fatalf("init: %d asked %v\n%s", r.code, p.asked, recipe(h))
+	}
+	os.Remove(filepath.Join(h.dir, "deployer.yaml"))
+	p = &fakePrompter{t: t, answers: map[string]string{"Folder": "landing"}}
+	if r := h.interactive(p, "init"); r.code != 0 || !strings.Contains(recipe(h), "static: landing\n") {
+		t.Fatalf("init: %d\n%s", r.code, recipe(h))
+	}
+	os.Remove(filepath.Join(h.dir, "deployer.yaml"))
+	p = &fakePrompter{t: t}
+	if r := h.interactive(p, "init", "--static", "landing"); r.code != 0 || len(p.asked) != 0 {
+		t.Fatalf("--static should answer the question: %d asked %v", r.code, p.asked)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	h := newHarness(t)
 	if r := h.run("", "deploy", "--bogus"); r.code != ExitUsage || !strings.Contains(r.stderr, "--help") {
