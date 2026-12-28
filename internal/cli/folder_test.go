@@ -261,8 +261,8 @@ func TestLiveFolder(t *testing.T) {
 	h.login()
 	put(t, h.dir, "my-site/index.html=hi")
 	r := h.live("deploy", "./my-site", "--name", "demo", "-y")
-	screen := ansi.Strip(r.stderr)
-	for _, want := range []string{"Folder", "my-site", "website, 1 file, 2 bytes", "Address    https://demo.previews.test", "demo is live", "Upload", "After changing the folder, run deployer update demo"} {
+	screen := unwrapped(r.stderr)
+	for _, want := range []string{"Folder", "my-site", "website, 1 file, 2 bytes", "Address https://demo.previews.test", "demo is live", "Upload", "After changing the folder, run deployer update demo"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("deploy does not show %q:\n%s", want, screen)
 		}

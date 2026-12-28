@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/filstawski/deployer/internal/domain"
 )
 
@@ -94,7 +93,7 @@ func TestDeployVideos(t *testing.T) {
 		}
 	}
 	r := h.live("deploy", "./one.mp4", "--name", "one", "-y")
-	screen := ansi.Strip(r.stderr)
+	screen := unwrapped(r.stderr)
 	for _, want := range []string{"File ", "page with 1 file, 1 byte", "one is live", "After changing the file, run deployer update one"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("deploy does not show %q:\n%s", want, screen)
